@@ -9,8 +9,14 @@ const scope = self as unknown as DedicatedWorkerGlobalScope
 scope.onmessage = async ({ data }: MessageEvent<WorkerMessage>) => {
   if (data.type === 'init') {
     try {
-      detector = await createDetector(data.assets, 'CPU', data.localModel, new OffscreenCanvas(640, 480))
-      scope.postMessage({ type: 'ready' })
+      let delegate: 'GPU' | 'CPU' = 'GPU'
+      try {
+        detector = await createDetector(data.assets, 'GPU', data.localModel, new OffscreenCanvas(640, 480))
+      } catch {
+        delegate = 'CPU'
+        detector = await createDetector(data.assets, 'CPU', data.localModel, new OffscreenCanvas(640, 480))
+      }
+      scope.postMessage({ type: 'ready', delegate })
     } catch (error) {
       scope.postMessage({ type: 'error', error: String(error) })
     }

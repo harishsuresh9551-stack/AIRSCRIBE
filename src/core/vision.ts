@@ -36,6 +36,8 @@ export async function createDetector(
   })
 }
 
+const lastTimestamps = new WeakMap<HandLandmarker, number>()
+
 export function infer(
   detector: HandLandmarker,
   source: HTMLVideoElement | ImageBitmap,
@@ -43,7 +45,9 @@ export function infer(
   aspect: number,
 ): TrackingFrame {
   const started = performance.now()
-  const result = detector.detectForVideo(source, time)
+  const timestamp = Math.max((lastTimestamps.get(detector) ?? -1) + 1, Math.round(time))
+  lastTimestamps.set(detector, timestamp)
+  const result = detector.detectForVideo(source, timestamp)
   return {
     hands: result.landmarks.map((landmarks, index) => ({
       landmarks,

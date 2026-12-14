@@ -7,6 +7,7 @@ type CalibrationResult = Pick<Preferences, 'bounds' | 'pinch' | 'pinchRelease'>
 export type CalibrationProgress = {
   step: CalibrationStep
   progress: number
+  ratio?: number
   settings?: CalibrationResult
 }
 
@@ -46,7 +47,7 @@ export class HandCalibration {
     this.lastTime = time
     if (!sample || !this.acceptable(sample)) {
       this.held = []
-      return { step: this.step, progress: 0 }
+      return { step: this.step, progress: 0, ratio: sample?.ratio }
     }
 
     const anchor = this.held[0]
@@ -58,7 +59,7 @@ export class HandCalibration {
     this.held.push(sample)
     const elapsed = time - this.heldSince
     if (elapsed < holdTime || this.held.length < minimumSamples) {
-      return { step: this.step, progress: Math.min(90, Math.floor(elapsed / holdTime * 10) * 10) }
+      return { step: this.step, progress: Math.min(90, Math.floor(elapsed / holdTime * 10) * 10), ratio: sample.ratio }
     }
 
     const measured = {
@@ -83,6 +84,7 @@ export class HandCalibration {
       return {
         step: this.step,
         progress: 100,
+        ratio: sample.ratio,
         settings: {
           bounds: { left: clamp(first.x, 0, 1), right: clamp(last.x, 0, 1), top: clamp(first.y, 0, 1), bottom: clamp(last.y, 0, 1) },
           pinch: press,
@@ -90,6 +92,6 @@ export class HandCalibration {
         },
       }
     }
-    return { step: this.step, progress: 0 }
+    return { step: this.step, progress: 0, ratio: sample.ratio }
   }
 }

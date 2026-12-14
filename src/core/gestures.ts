@@ -10,6 +10,13 @@ export type GestureAction =
   | { type: 'request-clear' }
   | { type: 'swipe'; direction: 'left' | 'right' | 'up' | 'down'; point: Point }
 
+export interface ArFrameOptions {
+  viewportWidth: number
+  viewportHeight: number
+  fit: 'cover' | 'contain'
+  direct: boolean
+}
+
 export interface GestureOptions {
   sensitivity: number
   hoverDelay: number
@@ -20,6 +27,15 @@ export interface GestureOptions {
   mode: Mode
   aspect?: number
   allowClear?: boolean
+  mirror?: boolean
+  arFrame?: ArFrameOptions
+}
+
+export function videoFrameBox(width: number, height: number, aspect: number, fit: 'cover' | 'contain' = 'contain') {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 4 / 3
+  const w = fit === 'cover' ? Math.max(width, height * safeAspect) : Math.min(width, height * safeAspect)
+  const h = fit === 'cover' ? Math.max(height, width / safeAspect) : Math.min(height, width / safeAspect)
+  return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h }
 }
 
 const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n))
@@ -61,7 +77,7 @@ export function handPose(hand: Landmark[], pinching: boolean, recognizeFist = tr
     const straightness =
       (a.x * b.x + a.y * b.y + a.z * b.z) /
       Math.max(0.000001, Math.hypot(a.x, a.y, a.z) * Math.hypot(b.x, b.y, b.z))
-    return straightness > 0.48 && distance(tip, root) > distance(joint, root) * 1.45
+    return straightness > 0.34 && distance(tip, root) > distance(joint, root) * 1.28
   }
   const index = extended(5),
     middle = extended(9),
@@ -157,9 +173,24 @@ export class GestureEngine {
     this.lastFrame = time
 
     const index = hand[8]
-    const raw = {
-      x: clamp((1 - index.x - opts.bounds.left) / (opts.bounds.right - opts.bounds.left)),
-      y: clamp((index.y - opts.bounds.top) / (opts.bounds.bottom - opts.bounds.top)),
+    const nx = opts.mirror === false ? index.x : 1 - index.x
+    let raw: Point
+    if (opts.arFrame?.direct) {
+      const box = videoFrameBox(
+        opts.arFrame.viewportWidth,
+        opts.arFrame.viewportHeight,
+        opts.aspect ?? 4 / 3,
+        opts.arFrame.fit,
+      )
+      raw = {
+        x: clamp((box.left + nx * box.width) / Math.max(1, opts.arFrame.viewportWidth)),
+        y: clamp((box.top + index.y * box.height) / Math.max(1, opts.arFrame.viewportHeight)),
+      }
+    } else {
+      raw = {
+        x: clamp((nx - opts.bounds.left) / Math.max(0.05, opts.bounds.right - opts.bounds.left)),
+        y: clamp((index.y - opts.bounds.top) / Math.max(0.05, opts.bounds.bottom - opts.bounds.top)),
+      }
     }
     const filtered = this.filter.update(raw, time, opts.sensitivity)
     const radius = this.press?.drag ? 0.001 : 0.002 + (100 - opts.sensitivity) * 0.000035
@@ -266,14 +297,25 @@ export class GestureEngine {
     }
 
     if (!this.press && !this.pinching && !this.paused && pose === 'point') {
-      if (!over) this.hovering = null
-      else if (
-        !this.hovering ||
-        over.id !== this.hovering.target.id ||
-        distance(point, this.hovering.origin) > 0.038
-      ) {
-        this.hovering = { target: over, at: time, origin: point, point }
-      } else this.hovering.point = point
+      const sticky =
+        stable &&
+        this.hovering &&
+        this.hovering.target.kind !== 'canvas' &&
+        this.hovering.target.kind !== 'range' &&
+        ratio < releaseThreshold + 0.06 &&
+        distance(point, this.hovering.origin) <= 0.028
+      if (!sticky) {
+        if (!over) this.hovering = null
+        else if (
+          !this.hovering ||
+          over.id !== this.hovering.target.id ||
+          distance(point, this.hovering.origin) > 0.038
+        ) {
+          this.hovering = { target: over, at: time, origin: point, point }
+        } else this.hovering.point = point
+      } else if (this.hovering) {
+        this.hovering.point = point
+      }
     } else if (!this.pinching) this.hovering = null
 
     if (opts.mode === 'control' && pose === 'point' && !this.press && !this.paused && time - this.lastSwipe > 700) {

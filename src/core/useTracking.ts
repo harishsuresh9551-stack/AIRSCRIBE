@@ -31,10 +31,31 @@ async function hasLocalModel(assets: string) {
   }
 }
 
-export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice, onReset: () => void) {
+async function captureFrameBitmap(video: HTMLVideoElement) {
+  if (video.videoWidth > 640 && video.videoHeight > 0) {
+    try {
+      return await createImageBitmap(video, {
+        resizeWidth: 640,
+        resizeHeight: Math.max(1, Math.round((640 * video.videoHeight) / video.videoWidth)),
+        resizeQuality: 'low',
+      })
+    } catch {
+      /* Fallback to full-size bitmap when resize options are unsupported. */
+    }
+  }
+  return createImageBitmap(video)
+}
+
+export function useTracking(
+  onFrame: (frame: TrackingFrame) => HandResultChoice,
+  onReset: () => void,
+) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const overlayVideoRef = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
   const stopLoop = useRef<(() => void) | null>(null)
+  const stopWatcher = useRef<(() => void) | null>(null)
+  const submitFrameRef = useRef<((time: number) => boolean) | null>(null)
   const generation = useRef(0)
   const callbacks = useRef({ onFrame, onReset })
   callbacks.current = { onFrame, onReset }
@@ -42,6 +63,34 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
   const [error, setError] = useState('')
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [stats, setStats] = useState(emptyStats)
+
+  const syncStreams = useCallback(() => {
+    const activeStream = stream.current
+    for (const element of [videoRef.current, overlayVideoRef.current]) {
+      if (!element) continue
+      if (element.srcObject !== activeStream) element.srcObject = activeStream
+      if (activeStream && element.paused) void element.play().catch(() => {})
+    }
+  }, [])
+
+  const watchPreferredVideo = useCallback(() => {
+    stopWatcher.current?.()
+    stopWatcher.current = null
+    const submit = submitFrameRef.current
+    if (!submit) return
+    const preferred =
+      overlayVideoRef.current && overlayVideoRef.current.isConnected
+        ? overlayVideoRef.current
+        : videoRef.current
+    if (!preferred) return
+    syncStreams()
+    stopWatcher.current = watchCameraFrames(preferred, submit)
+  }, [syncStreams])
+
+  const activeSource = () =>
+    overlayVideoRef.current && overlayVideoRef.current.isConnected && overlayVideoRef.current.readyState >= 2
+      ? overlayVideoRef.current
+      : videoRef.current
 
   const discover = useCallback(async () => {
     try {
@@ -57,11 +106,15 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
 
   const release = useCallback(() => {
     generation.current++
+    stopWatcher.current?.()
+    stopWatcher.current = null
+    submitFrameRef.current = null
     stopLoop.current?.()
     stopLoop.current = null
     stream.current?.getTracks().forEach((track) => track.stop())
     stream.current = null
     if (videoRef.current) videoRef.current.srcObject = null
+    if (overlayVideoRef.current) overlayVideoRef.current.srcObject = null
     callbacks.current.onReset()
   }, [])
 
@@ -132,6 +185,9 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
         }
       }
       stopLoop.current = () => {
+        stopWatcher.current?.()
+        stopWatcher.current = null
+        submitFrameRef.current = null
         stopFrames?.()
         window.clearTimeout(watchdog)
         worker?.terminate()
@@ -155,10 +211,10 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
           return
         }
         stream.current = media
-        const video = videoRef.current
-        if (!video) throw new Error('Camera preview is unavailable.')
-        video.srcObject = media
-        await video.play()
+        if (!videoRef.current && !overlayVideoRef.current) throw new Error('Camera preview is unavailable.')
+        syncStreams()
+        const primaryVideo = activeSource() ?? videoRef.current ?? overlayVideoRef.current!
+        await primaryVideo.play()
         if (!current()) return
         media
           .getVideoTracks()[0]
@@ -172,14 +228,15 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
 
         let detectOnMain: ((time: number) => void) | undefined
         const submit = (time: number) => {
-          if (!current() || !ready || busy || (!worker && !detectOnMain)) return false
+          const source = activeSource()
+          if (!current() || !ready || busy || !source || (!worker && !detectOnMain)) return false
           submittedAt = performance.now()
           if (detectOnMain) {
             detectOnMain(time)
             return true
           }
           busy = true
-          createImageBitmap(video)
+          captureFrameBitmap(source)
             .then((bitmap) => {
               if (!current() || !worker) {
                 bitmap.close()
@@ -209,7 +266,14 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
           frames = 0
           latency = 0
           inference = 0
-          stopFrames ??= watchCameraFrames(video, submit)
+          submitFrameRef.current = submit
+          if (!stopFrames) {
+            watchPreferredVideo()
+            stopFrames = () => {
+              stopWatcher.current?.()
+              stopWatcher.current = null
+            }
+          }
           setStatus('live')
         }
         let fallingBack = false
@@ -236,8 +300,10 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
             closeDetector = () => detector.close()
             engine = 'Main thread'
             detectOnMain = (time: number) => {
+              const source = activeSource()
+              if (!source) return
               try {
-                receive(vision.infer(detector, video, time, video.videoWidth / video.videoHeight))
+                receive(vision.infer(detector, source, time, source.videoWidth / source.videoHeight))
               } catch {
                 fail('Hand tracking stopped unexpectedly. Restart the camera to try again.')
               }
@@ -256,11 +322,13 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
         ) {
           try {
             worker = new Worker(`${assets}generated/tracking-worker.js`)
-            worker.onmessage = ({ data }: MessageEvent<{ type: string; frame?: TrackingFrame }>) => {
+            worker.onmessage = ({ data }: MessageEvent<{ type: string; delegate?: string; frame?: TrackingFrame }>) => {
               if (!current()) return
               window.clearTimeout(watchdog)
-              if (data.type === 'ready') activate()
-              else if (data.type === 'result' && data.frame) {
+              if (data.type === 'ready') {
+                engine = data.delegate ? `Web Worker (${data.delegate})` : 'Web Worker'
+                activate()
+              } else if (data.type === 'result' && data.frame) {
                 busy = false
                 receive(data.frame)
               } else if (data.type === 'error') void fallback()
@@ -306,7 +374,7 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
     }
   }, [discover, release])
 
-  return { videoRef, status, devices, stats, error, start, stop }
+  return { videoRef, overlayVideoRef, watchPreferredVideo, status, devices, stats, error, start, stop }
 }
 
 type HandResultChoice = TrackingFrame['hands'][number] | undefined

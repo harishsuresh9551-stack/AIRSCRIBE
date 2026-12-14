@@ -281,4 +281,26 @@ describe('gesture state transitions', () => {
       )
     }
   })
+  it('supports unmirrored cameras and 1:1 AR fingertip mapping', () => {
+    const { run } = runner(() => key, {
+      mirror: false,
+      arFrame: { viewportWidth: 1600, viewportHeight: 900, fit: 'cover', direct: true },
+      aspect: 4 / 3,
+    })
+    const frame = run(0, landmarks({ x: 0.25 }))
+    expect(frame.point?.x).toBeCloseTo(0.75, 2)
+    expect(frame.point?.y).toBeCloseTo(0.24, 1)
+  })
+  it('holds settled targets during pre-pinch thumb closure before threshold crossing', () => {
+    const { run, settle } = runner((point) => (point.x > 0.512 ? otherKey : key))
+    settle()
+    const nearBoundaryClosing = run(170, landmarks({ ratio: 0.36, x: 0.54 }))
+    expect(nearBoundaryClosing.target).toBe(key)
+    run(185, landmarks({ ratio: 0.2, x: 0.54 }))
+    run(220, landmarks({ ratio: 0.2, x: 0.54 }))
+    run(260, landmarks({ ratio: 0.8, x: 0.54 }))
+    expect(run(300, landmarks({ ratio: 0.8, x: 0.54 })).actions).toEqual([
+      expect.objectContaining({ type: 'click', target: key }),
+    ])
+  })
 })

@@ -11,6 +11,7 @@ export type Tool =
   | 'ellipse'
   | 'triangle'
 export type Bounds = { left: number; right: number; top: number; bottom: number }
+export type AccuracySummary = { correct: number; total: number; rate: number; testedAt: number }
 
 export interface Preferences {
   mode: Mode
@@ -22,6 +23,9 @@ export interface Preferences {
   autocorrect: boolean
   predictive: boolean
   skeleton: boolean
+  mirror: boolean
+  arDirectMapping: boolean
+  arFit: 'cover' | 'contain'
   cameraId: string
   bounds: Bounds
   pinch: number
@@ -29,6 +33,7 @@ export interface Preferences {
   tool: Tool
   color: string
   width: number
+  lastAccuracy: AccuracySummary | null
 }
 
 export const modes: Mode[] = ['typing', 'drawing', 'control']
@@ -43,6 +48,9 @@ export const defaults: Preferences = {
   autocorrect: false,
   predictive: true,
   skeleton: true,
+  mirror: true,
+  arDirectMapping: true,
+  arFit: 'cover',
   cameraId: '',
   bounds: defaultBounds,
   pinch: 0.31,
@@ -50,6 +58,7 @@ export const defaults: Preferences = {
   tool: 'pen',
   color: '#ffed1a',
   width: 6,
+  lastAccuracy: null,
 }
 
 export const presets = [
@@ -76,9 +85,30 @@ export const presets = [
   },
 ] as const
 
+function clamp(value: number, min: number, max: number, fallback: number) {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+}
+
+function sanitizeBounds(bounds: Partial<Bounds> | undefined): Bounds {
+  if (!bounds) return { ...defaultBounds }
+  const left = clamp(Number(bounds.left), 0, 0.85, defaultBounds.left)
+  const top = clamp(Number(bounds.top), 0, 0.85, defaultBounds.top)
+  const right = clamp(Number(bounds.right), left + 0.12, 1, Math.max(left + 0.12, defaultBounds.right))
+  const bottom = clamp(Number(bounds.bottom), top + 0.12, 1, Math.max(top + 0.12, defaultBounds.bottom))
+  return { left, right, top, bottom }
+}
+
 export function readPreferences(): Preferences {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem('airscribe.preferences.v1') ?? '{}') }
+    const parsed = JSON.parse(localStorage.getItem('airscribe.preferences.v1') ?? '{}') as Partial<Preferences>
+    const merged = { ...defaults, ...parsed }
+    merged.bounds = sanitizeBounds(parsed.bounds)
+    merged.pinch = clamp(Number(merged.pinch), 0.12, 0.55, defaults.pinch)
+    merged.pinchRelease =
+      merged.pinchRelease === null || merged.pinchRelease === undefined
+        ? null
+        : clamp(Number(merged.pinchRelease), merged.pinch + 0.04, 0.78, merged.pinch + 0.13)
+    return merged
   } catch {
     return { ...defaults }
   }
