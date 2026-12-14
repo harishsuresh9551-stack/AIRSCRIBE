@@ -1,27 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowRight,
-  AudioLines,
+  ChartNoAxesColumnIncreasing,
   Check,
-  ChevronRight,
-  CircleHelp,
   Crosshair,
+  Grid2X2,
   Home as HomeIcon,
   Info,
-  LayoutDashboard,
+  Layers,
   Maximize,
   Menu,
   Minimize,
-  ScanLine,
-  Settings2,
-  ShieldCheck,
   SlidersHorizontal,
   Volume2,
   VolumeX,
-  Waves,
   X,
 } from 'lucide-react'
-import { DrawingPanel, emptyCanvas } from './components/Drawing'
+import { BrushSettings, DrawingPanel, initialCanvas } from './components/Drawing'
 import { KeyboardPanel } from './components/Keyboard'
 import { About, appModes, Home, Presets, Settings } from './components/Pages'
 import {
@@ -32,6 +26,7 @@ import {
   SystemPanel,
   useSkeleton,
 } from './components/Tracking'
+import { CapabilityBar, NeonRibbons, OrbitHand, WorkspaceFooter } from './components/WorkspaceChrome'
 import {
   GestureEngine,
   handPose,
@@ -56,9 +51,9 @@ import type { HandResult, TrackingFrame } from './core/vision'
 
 const navigation = [
   { id: 'home', label: 'Home', icon: HomeIcon },
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'settings', label: 'Settings', icon: Settings2 },
-  { id: 'presets', label: 'Presets', icon: SlidersHorizontal },
+  { id: 'dashboard', label: 'Dashboard', icon: ChartNoAxesColumnIncreasing },
+  { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
+  { id: 'presets', label: 'Presets', icon: Layers },
   { id: 'about', label: 'About', icon: Info },
 ] as const
 type Page = (typeof navigation)[number]['id']
@@ -132,7 +127,7 @@ export default function App() {
   const [page, setPage] = useState(readPage)
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [text, setText] = useState('')
-  const [history, setHistory] = useState(emptyCanvas)
+  const [history, setHistory] = useState(initialCanvas)
   const [full, setFull] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [toast, setToast] = useState('')
@@ -141,6 +136,8 @@ export default function App() {
   const [calibration, setCalibration] = useState<Sample[]>([])
   const [trials, setTrials] = useState<(Pose | 'missing')[]>([])
   const [captureError, setCaptureError] = useState('')
+  const [paused, setPaused] = useState(false)
+  const pausedRef = useRef(false)
   const cursor = useRef<HTMLDivElement>(null)
   const skeleton = useRef<HTMLCanvasElement>(null)
   const latestSkeleton = useRef<{ hands: Landmark[][]; aspect: number } | null>(null)
@@ -302,6 +299,10 @@ export default function App() {
       return selected
     }
     const result = engine.current.update(selected?.landmarks ?? null, now, { ...opts, aspect: frame.aspect }, hit)
+    if (pausedRef.current !== result.paused) {
+      pausedRef.current = result.paused
+      setPaused(result.paused)
+    }
     const node = state.current.overlay
       ? document.querySelector<HTMLElement>('[data-modal-cursor]')
       : cursor.current
@@ -326,6 +327,8 @@ export default function App() {
 
   const resetTracking = () => {
     clearGesture()
+    pausedRef.current = false
+    setPaused(false)
     priorHand.current = undefined
     latestSkeleton.current = null
     paintHand(skeleton.current, [], 1)
@@ -464,15 +467,6 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className={`sidebar ${navOpen ? 'sidebar-open' : ''}`} aria-label="Main navigation">
-        <a className="brand" href="#dashboard" onClick={() => navigate('dashboard')}>
-          <span className="brand-mark">
-            <Waves />
-          </span>
-          <span>
-            <strong>AIRSCRIBE</strong>
-            <small>GESTURE WORKSPACE</small>
-          </span>
-        </a>
         <button
           type="button"
           className="icon-button close-navigation"
@@ -482,7 +476,6 @@ export default function App() {
           <X />
         </button>
         <div className="sidebar-nav">
-          <span className="nav-label">WORKSPACE</span>
           <nav>
             {navigation.map(({ id, label, icon: Icon }) => (
               <a
@@ -494,41 +487,37 @@ export default function App() {
               >
                 <Icon />
                 <span>{label}</span>
-                {page === id && <ChevronRight className="nav-chevron" />}
               </a>
             ))}
           </nav>
         </div>
-        <div className="sidebar-bottom">
-          <div className="privacy-card">
-            <span className="privacy-icon">
-              <ShieldCheck />
-            </span>
-            <div>
-              <strong>On-device only</strong>
-              <small>Webcam stays private</small>
-            </div>
-          </div>
-          <span className="version-line">
-            <span /> AIRSCRIBE v1.0
-          </span>
-        </div>
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <div className="breadcrumbs">
-            <button
-              type="button"
-              className="icon-button mobile-menu"
-              aria-label="Toggle navigation"
-              onClick={() => setNavOpen(!navOpen)}
-            >
-              <Menu />
-            </button>
-            <ScanLine />
-            <span>Workspace</span>
-            <ChevronRight />
-            <strong>{navigation.find((item) => item.id === page)?.label}</strong>
+          <NeonRibbons header />
+          <button
+            type="button"
+            className="icon-button mobile-menu"
+            aria-label="Toggle navigation"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen(!navOpen)}
+          >
+            <Menu />
+          </button>
+          <a
+            className="brand"
+            href="#dashboard"
+            onClick={() => navigate('dashboard')}
+            aria-label="AIRSCRIBE Dashboard"
+          >
+            <OrbitHand />
+            <strong>
+              AIR<span>SCRIBE</span>
+            </strong>
+          </a>
+          <div className="header-title">
+            <p>Gesture-Based Virtual Typing &amp; Smart Drawing</p>
+            <span>Type, Write, Draw and Control in the Air using Hand Gestures</span>
           </div>
           <div className="header-right">
             <span className="developer-credit">
@@ -556,79 +545,78 @@ export default function App() {
             </button>
           </div>
         </header>
+        <CapabilityBar
+          calibrate={() => show('calibrate')}
+          settings={() => navigate('settings')}
+          guide={() => show('help')}
+          chooseMode={() => {
+            navigate('dashboard')
+            requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.mode-active')?.focus())
+          }}
+          test={() => show('test')}
+        />
         <main className="main-content">
           <div className="dashboard" hidden={page !== 'dashboard'}>
-            <div className="dashboard-heading">
-              <div>
-                <h1>
-                  Gesture Dashboard<span>.</span>
-                </h1>
-                <p>Virtual typing, smart drawing, and hands-free control.</p>
-              </div>
-              <div className="mode-switch" aria-label="Interaction mode">
-                {appModes.map(({ id, label, icon: Icon }) => (
-                  <button
-                    type="button"
-                    key={id}
-                    className={preferences.mode === id ? 'mode-active' : ''}
-                    aria-pressed={preferences.mode === id}
-                    onClick={() => switchMode(id)}
-                  >
-                    <Icon />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <h1 className="sr-only">Gesture Dashboard</h1>
             <div className="dashboard-grid">
-              <div className="tracking-column">
-                <CameraPanel
-                  videoRef={camera.videoRef}
-                  skeletonRef={skeleton}
-                  state={camera.status}
-                  error={camera.error}
-                  cameraId={preferences.cameraId}
-                  devices={camera.devices}
-                  stats={camera.stats}
-                  start={() => void camera.start(preferences.cameraId)}
-                  stop={camera.stop}
-                  onCamera={onCamera}
-                  onCalibration={() => show('calibrate')}
-                />
-                <section className="panel tracking-tip">
-                  <span className="panel-icon violet">
-                    <AudioLines />
-                  </span>
-                  <div>
-                    <strong>Ready to go hands-free?</strong>
-                    <p>Keep your hand in view. Point to aim, then pinch and release to select.</p>
-                    <button type="button" onClick={() => show('help')}>
-                      View gesture guide <ArrowRight />
-                    </button>
+              <CameraPanel
+                videoRef={camera.videoRef}
+                skeletonRef={skeleton}
+                state={camera.status}
+                error={camera.error}
+                cameraId={preferences.cameraId}
+                devices={camera.devices}
+                stats={camera.stats}
+                start={() => void camera.start(preferences.cameraId)}
+                stop={camera.stop}
+                onCamera={onCamera}
+                onCalibration={() => show('calibrate')}
+              />
+              <KeyboardPanel
+                preferences={preferences}
+                setPreferences={update}
+                text={text}
+                setText={setText}
+                onTyped={(chars) => typing.current.push({ chars, time: performance.now() })}
+                notify={notify}
+                confirm={confirm}
+              />
+              <DrawingPanel
+                preferences={preferences}
+                setPreferences={update}
+                history={history}
+                setHistory={setHistory}
+                notify={notify}
+                confirm={confirm}
+              />
+              <div className="status-column">
+                <section className="panel modes-panel" aria-labelledby="modes-title">
+                  <div className="panel-heading">
+                    <div className="panel-title">
+                      <span className="panel-icon cyan">
+                        <Grid2X2 />
+                      </span>
+                      <h2 id="modes-title">Modes</h2>
+                    </div>
+                  </div>
+                  <div className="mode-switch" aria-label="Interaction mode">
+                    {appModes.map(({ id, label, icon: Icon }) => (
+                      <button
+                        type="button"
+                        key={id}
+                        className={preferences.mode === id ? 'mode-active' : ''}
+                        aria-pressed={preferences.mode === id}
+                        onClick={() => switchMode(id)}
+                      >
+                        <Icon />
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </section>
-              </div>
-              <div className="creative-column">
-                <KeyboardPanel
-                  preferences={preferences}
-                  text={text}
-                  setText={setText}
-                  onTyped={(chars) => typing.current.push({ chars, time: performance.now() })}
-                  notify={notify}
-                  confirm={confirm}
-                />
-                <DrawingPanel
-                  preferences={preferences}
-                  setPreferences={update}
-                  history={history}
-                  setHistory={setHistory}
-                  notify={notify}
-                  confirm={confirm}
-                />
-              </div>
-              <div className="status-column">
                 <GestureLibrary onHelp={() => show('help')} />
                 <SystemPanel stats={camera.stats} wpm={wpm} onTest={() => show('test')} />
+                <BrushSettings preferences={preferences} setPreferences={update} />
               </div>
             </div>
           </div>
@@ -644,15 +632,7 @@ export default function App() {
           {page === 'presets' && <Presets preferences={preferences} update={update} notify={notify} />}
           {page === 'about' && <About />}
         </main>
-        <footer className="footer">
-          <span>
-            <Waves /> <strong>AIRSCRIBE</strong>
-          </span>
-          <span>Type. Draw. Control. in the Air.</span>
-          <button type="button" aria-label="Workspace help" onClick={() => show('help')}>
-            <CircleHelp /> Help
-          </button>
-        </footer>
+        <WorkspaceFooter camera={camera.status} hasHand={Boolean(camera.stats.hand)} paused={paused} />
       </div>
       {overlay?.kind === 'confirm' && (
         <Dialog key="confirm" title={overlay.title} close={closeOverlay}>

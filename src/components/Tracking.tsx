@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Activity,
+  ChartNoAxesColumnIncreasing,
   ArrowLeftRight,
   Camera,
   ChevronDown,
@@ -14,7 +14,6 @@ import {
   MousePointer2,
   Move,
   ScanLine,
-  ShieldCheck,
   Square,
   Video,
   Zap,
@@ -45,29 +44,30 @@ const connections = [
   [18, 19],
   [19, 20],
 ]
+// MediaPipe coordinates for the bundled photo. The preview never feeds the gesture engine.
 const guide: Landmark[] = [
-  [0.59, 0.85],
-  [0.48, 0.74],
-  [0.38, 0.67],
-  [0.3, 0.58],
-  [0.18, 0.54],
-  [0.42, 0.51],
-  [0.36, 0.39],
-  [0.3, 0.27],
-  [0.27, 0.16],
-  [0.52, 0.47],
-  [0.48, 0.33],
-  [0.46, 0.22],
-  [0.45, 0.12],
-  [0.63, 0.47],
-  [0.64, 0.31],
-  [0.65, 0.21],
-  [0.67, 0.15],
-  [0.72, 0.52],
-  [0.79, 0.42],
-  [0.83, 0.34],
-  [0.86, 0.29],
-].map(([x, y]) => ({ x: 1 - x, y, z: 0 }))
+  [0.7727, 0.6993],
+  [0.7145, 0.6531],
+  [0.6733, 0.5779],
+  [0.6441, 0.5136],
+  [0.6125, 0.4731],
+  [0.7294, 0.4637],
+  [0.7171, 0.3765],
+  [0.7117, 0.3217],
+  [0.7081, 0.2745],
+  [0.7701, 0.4577],
+  [0.7738, 0.3626],
+  [0.7762, 0.3034],
+  [0.7771, 0.2569],
+  [0.8073, 0.4771],
+  [0.8223, 0.3921],
+  [0.8302, 0.3369],
+  [0.836, 0.2905],
+  [0.8399, 0.5137],
+  [0.8664, 0.4561],
+  [0.8833, 0.4172],
+  [0.8981, 0.3805],
+].map(([x, y]) => ({ x, y, z: 0 }))
 
 export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][], aspect: number, preview = false) {
   if (!canvas) return
@@ -82,17 +82,19 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
   }
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
   context.clearRect(0, 0, width, height)
-  const w = preview ? Math.min(width * 0.77, height * 0.86) : Math.min(width, height * aspect)
-  const h = preview ? Math.min(height * 0.86, width * 0.77) : Math.min(height, width / aspect)
+  const fit = preview ? Math.max : Math.min
+  const w = fit(width, height * aspect)
+  const h = fit(height, width / aspect)
   const left = (width - w) / 2,
     top = (height - h) / 2
   for (const hand of hands) {
     if (hand.length < 21) continue
-    const xy = (index: number) => [left + (1 - hand[index].x) * w, top + hand[index].y * h] as const
+    const xy = (index: number) =>
+      [left + (preview ? hand[index].x : 1 - hand[index].x) * w, top + hand[index].y * h] as const
     const gradient = context.createLinearGradient(left + w, top, left, top + h)
-    gradient.addColorStop(0, '#32e6ff')
-    gradient.addColorStop(0.48, '#7394fe')
-    gradient.addColorStop(1, '#a16fff')
+    gradient.addColorStop(0, '#76faff')
+    gradient.addColorStop(0.45, '#03eaff')
+    gradient.addColorStop(1, '#c077ff')
     context.save()
     context.beginPath()
     for (const index of [0, 1, 5, 9, 13, 17]) {
@@ -108,17 +110,17 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
       context.lineTo(...xy(to))
     }
     context.strokeStyle = gradient
-    context.lineWidth = preview ? 1.45 : 2.1
-    context.shadowColor = '#6b8cff'
-    context.shadowBlur = preview ? 9 : 11
+    context.lineWidth = 2.1
+    context.shadowColor = '#16d8fa'
+    context.shadowBlur = 11
     context.stroke()
     for (let index = 0; index < 21; index++) {
       const [x, y] = xy(index)
       context.beginPath()
       context.arc(x, y, [4, 8, 12, 16, 20].includes(index) ? 3.4 : 2.55, 0, Math.PI * 2)
-      context.fillStyle = '#121734'
+      context.fillStyle = '#effdff'
       context.fill()
-      context.strokeStyle = index < 9 ? '#55e5ff' : '#aa8aff'
+      context.strokeStyle = index < 9 ? '#55e5ff' : '#02dfff'
       context.lineWidth = 1.25
       context.stroke()
     }
@@ -133,7 +135,7 @@ export function useSkeleton(
 ) {
   useEffect(() => {
     const draw = () => {
-      if (status === 'idle' || status === 'error') paintHand(canvas.current, [guide], 1, true)
+      if (status === 'idle' || status === 'error') paintHand(canvas.current, [guide], 4 / 3, true)
       else if (latest.current) paintHand(canvas.current, latest.current.hands, latest.current.aspect)
       else paintHand(canvas.current, [], 1)
     }
@@ -179,11 +181,11 @@ export function CameraPanel({
       <div className="panel-heading">
         <div className="panel-title">
           <span className="panel-icon cyan">
-            <ScanLine />
+            <Camera />
           </span>
           <div>
-            <h2 id="tracking-title">Hand Tracking</h2>
-            <p>MediaPipe Vision</p>
+            <h2 id="tracking-title">Live Webcam</h2>
+            <span className="panel-subtitle">(Hand Tracking)</span>
           </div>
         </div>
         <span className={`tag ${state === 'live' ? 'online' : ''}`}>
@@ -192,6 +194,7 @@ export function CameraPanel({
         </span>
       </div>
       <div className={`camera-view ${active ? 'camera-active' : ''}`}>
+        {!active && <img className="standby-image" src={`${import.meta.env.BASE_URL}camera-standby.png`} alt="" />}
         <video ref={videoRef} autoPlay playsInline muted aria-label="Mirrored camera feed" />
         <canvas ref={skeletonRef} aria-hidden="true" />
         <span className="board-corner top-left" />
@@ -200,7 +203,7 @@ export function CameraPanel({
         <span className="board-corner bottom-right" />
         {!active && (
           <span className="camera-watermark">
-            <Crosshair /> LANDMARK PREVIEW
+            <Crosshair /> STANDBY PREVIEW
           </span>
         )}
         {state === 'starting' && (
@@ -209,76 +212,78 @@ export function CameraPanel({
           </span>
         )}
         <div className="camera-label">
-          <i className={state === 'live' ? 'live-dot' : ''} />
-          {state === 'live' ? 'LIVE FEED' : 'CAMERA FEED'}
-          <span>{state === 'live' ? 'MIRRORED' : '01'}</span>
+          <span className="feed-chip">
+            <i className={state === 'live' && stats.hands > 0 ? 'live-dot' : ''} />
+            {state === 'live'
+              ? stats.hands
+                ? `${stats.hands} ${stats.hands === 1 ? 'Hand' : 'Hands'} Detected`
+                : 'Looking for a hand'
+              : state === 'starting'
+                ? 'Initializing tracking'
+                : 'Camera Off'}
+          </span>
+          <span className="feed-chip">
+            Hand ID <strong>{stats.confidence === null ? '—' : `${(stats.confidence * 100).toFixed(1)}%`}</strong>
+          </span>
         </div>
-      </div>
-      <div className="tracking-state">
-        <span className={stats.hands > 0 ? 'live-dot' : ''} />
-        <span>
-          {state === 'live'
-            ? stats.hands
-              ? `${stats.hands} ${stats.hands === 1 ? 'hand' : 'hands'} detected`
-              : 'Looking for a hand…'
-            : state === 'starting'
-              ? 'Initializing hand tracking…'
-              : 'Camera off'}
-        </span>
-        <span>{stats.hand ? `${stats.hand} hand` : '21 landmarks'}</span>
       </div>
       {error && (
         <p className="camera-error" role="alert">
           {error}
         </p>
       )}
-      <div className="camera-options">
-        <button className="camera-select" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-          <Video />
-          <span>{chosen?.label || (chosen ? `Camera ${devices.indexOf(chosen) + 1}` : 'Default camera')}</span>
-          <ChevronDown />
+      <div className="camera-controls">
+        <div className="camera-options">
+          <button className="camera-select" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <Video />
+            <span>{chosen?.label || (chosen ? `Camera ${devices.indexOf(chosen) + 1}` : 'Default camera')}</span>
+            <ChevronDown />
+          </button>
+          {menu && (
+            <div className="camera-menu">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false)
+                  onCamera('')
+                }}
+              >
+                Default camera
+              </button>
+              {devices
+                .filter((device) => device.deviceId)
+                .map((device, index) => (
+                  <button
+                    key={device.deviceId}
+                    type="button"
+                    onClick={() => {
+                      setMenu(false)
+                      onCamera(device.deviceId)
+                    }}
+                  >
+                    {device.label || `Camera ${index + 1}`}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`primary-button camera-start ${active ? 'stop-camera' : ''}`}
+          onClick={active ? stop : start}
+        >
+          {active ? <Square /> : <Camera />}
+          {active ? 'Stop Camera' : 'Start Camera'}
         </button>
-        {menu && (
-          <div className="camera-menu">
-            <button
-              type="button"
-              onClick={() => {
-                setMenu(false)
-                onCamera('')
-              }}
-            >
-              Default camera
-            </button>
-            {devices
-              .filter((device) => device.deviceId)
-              .map((device, index) => (
-                <button
-                  key={device.deviceId}
-                  type="button"
-                  onClick={() => {
-                    setMenu(false)
-                    onCamera(device.deviceId)
-                  }}
-                >
-                  {device.label || `Camera ${index + 1}`}
-                </button>
-              ))}
-          </div>
-        )}
-      </div>
-      <button
-        type="button"
-        className={`primary-button camera-start ${active ? 'stop-camera' : ''}`}
-        onClick={active ? stop : start}
-      >
-        {active ? <Square /> : <Camera />}
-        {active ? 'Stop Camera' : 'Start Camera'}
-      </button>
-      <button type="button" className="subtle-button calibrate-button" onClick={onCalibration}>
-        <Crosshair /> Calibrate Tracking
-      </button>
-      <div className="camera-privacy">
-        <ShieldCheck /> Processed on this device
+        <button
+          type="button"
+          className="icon-button calibrate-button"
+          title="Calibrate Tracking"
+          aria-label="Calibrate Tracking"
+          onClick={onCalibration}
+        >
+          <Crosshair />
+        </button>
       </div>
     </section>
   )
@@ -294,6 +299,13 @@ export const gestureGuide = [
 ]
 
 export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
+  const quickActions = [
+    { title: 'Pinch', detail: 'Select', icon: Fingerprint },
+    { title: 'Open Palm', detail: 'Pause', icon: Hand },
+    { title: 'Index Point', detail: 'Aim', icon: MousePointer2 },
+    { title: 'Two Fingers', detail: 'Mode', icon: Move },
+    { title: 'Swipe', detail: 'Back/Next', icon: ArrowLeftRight },
+  ]
   return (
     <section className="panel gesture-panel" aria-labelledby="gestures-title">
       <div className="panel-heading">
@@ -303,7 +315,6 @@ export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
           </span>
           <div>
             <h2 id="gestures-title">Gesture Library</h2>
-            <p>Hands-free controls</p>
           </div>
         </div>
         <button
@@ -313,20 +324,23 @@ export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
           aria-label="Gesture help"
           onClick={onHelp}
         >
+          <span>Quick Actions</span>
           <CircleHelp />
         </button>
       </div>
-      <div className="gesture-list">
-        {gestureGuide.map(({ title, subtitle, icon: Icon, color }) => (
-          <div className="gesture-row" key={title}>
-            <span className={`gesture-icon ${color}`}>
-              <Icon />
-            </span>
-            <div>
-              <strong>{title}</strong>
-              <small>{subtitle}</small>
-            </div>
-          </div>
+      <div className="gesture-tiles">
+        {quickActions.map(({ title, detail, icon: Icon }) => (
+          <button
+            type="button"
+            className="gesture-tile"
+            key={title}
+            onClick={onHelp}
+            aria-label={`${title} gesture help`}
+          >
+            <Icon />
+            <strong>{title}</strong>
+            <small>{detail}</small>
+          </button>
         ))}
       </div>
     </section>
@@ -344,14 +358,14 @@ export function SystemPanel({
 }) {
   const metrics = [
     {
-      label: 'Tracking FPS',
+      label: 'FPS',
       value: stats.fps === null ? '—' : Math.round(stats.fps),
-      unit: 'fps',
+      unit: '',
       icon: Gauge,
       color: 'cyan',
     },
     {
-      label: 'Inference latency',
+      label: 'Latency',
       value: stats.latency === null ? '—' : stats.latency.toFixed(1),
       unit: 'ms',
       icon: Zap,
@@ -365,21 +379,33 @@ export function SystemPanel({
       color: 'green',
     },
   ]
+  const orderedMetrics = [metrics[2], metrics[0], metrics[1]]
   return (
     <section className="panel system-panel" aria-labelledby="system-title">
       <div className="panel-heading">
         <div className="panel-title">
           <span className="panel-icon cyan">
-            <Activity />
+            <ChartNoAxesColumnIncreasing />
           </span>
           <div>
             <h2 id="system-title">System Dashboard</h2>
-            <p>Live measurements</p>
+          </div>
+        </div>
+      </div>
+      <div className="confidence-block" title="Handedness confidence estimates left or right classification">
+        <Crosshair />
+        <div>
+          <div className="confidence-heading">
+            <span>Hand ID Confidence</span>
+            <strong>{stats.confidence === null ? '—' : `${(stats.confidence * 100).toFixed(1)}%`}</strong>
+          </div>
+          <div className="confidence-track" aria-hidden="true">
+            <span style={{ width: `${(stats.confidence ?? 0) * 100}%` }} />
           </div>
         </div>
       </div>
       <div className="metrics">
-        {metrics.map(({ label, value, unit, icon: Icon, color }) => (
+        {orderedMetrics.map(({ label, value, unit, icon: Icon, color }) => (
           <div className="metric" key={label}>
             <Icon className={color} />
             <span>{label}</span>
@@ -389,14 +415,15 @@ export function SystemPanel({
           </div>
         ))}
       </div>
-      <div className="engine-status" title="Handedness confidence estimates left or right classification">
-        <Cpu />
-        <span>{stats.engine ?? 'Engine idle'}</span>
-        <strong>{stats.confidence === null ? '—' : `${Math.round(stats.confidence * 100)}% hand ID`}</strong>
+      <div className="system-actions">
+        <div className="engine-status">
+          <Cpu />
+          <span>{stats.engine ?? 'Engine idle'}</span>
+        </div>
+        <button type="button" className="subtle-button test-button" onClick={onTest}>
+          <Crosshair /> Accuracy Test
+        </button>
       </div>
-      <button type="button" className="subtle-button test-button" onClick={onTest}>
-        <Crosshair /> Gesture Accuracy Test
-      </button>
     </section>
   )
 }

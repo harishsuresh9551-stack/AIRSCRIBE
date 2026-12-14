@@ -6,7 +6,6 @@ import {
   Highlighter,
   Minus,
   Paintbrush,
-  Palette,
   PenLine,
   Pencil,
   Plus,
@@ -19,11 +18,21 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import { paint, shapes, type Stroke } from '../core/drawing'
+import { paint, rainbowSample, shapes, type Stroke } from '../core/drawing'
 import type { Point } from '../core/gestures'
 import type { Preferences, Tool } from '../core/preferences'
 
-const colors = ['#28e2fc', '#818cf8', '#b785ff', '#f475c7', '#fb7185', '#ffc96b', '#53e7a1', '#f1f5ff']
+const colors = [
+  ['Red', '#ff344f'],
+  ['Orange', '#ffa41f'],
+  ['Yellow', '#ffed1a'],
+  ['Green', '#00e985'],
+  ['Cyan', '#28e2fc'],
+  ['Blue', '#296bff'],
+  ['Purple', '#a336ff'],
+  ['Pink', '#f621d8'],
+  ['White', '#f1f5ff'],
+]
 const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'pen', label: 'Pen', icon: PenLine },
   { tool: 'pencil', label: 'Pencil', icon: Pencil },
@@ -40,7 +49,9 @@ const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
 ]
 
 export type CanvasHistory = { entries: Stroke[][]; index: number }
-export const emptyCanvas: CanvasHistory = { entries: [[]], index: 0 }
+export function initialCanvas(): CanvasHistory {
+  return { entries: [[], [rainbowSample()]], index: 1 }
+}
 
 interface Props {
   preferences: Preferences
@@ -192,34 +203,21 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       <div className="panel-heading">
         <div className="panel-title">
           <span className="panel-icon cyan">
-            <Palette />
+            <PenLine />
           </span>
           <div>
-            <h2 id="drawing-title">Smart Canvas</h2>
-            <p>Sketch, annotate, and create</p>
+            <h2 id="drawing-title">Drawing Canvas</h2>
+            <span className="panel-subtitle">(Air Drawing)</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="icon-button danger-hover"
-            disabled={!strokes.length}
-            title="Clear canvas"
-            aria-label="Clear canvas"
-            onClick={() =>
-              confirm('Clear the canvas?', () => {
-                end(true)
-                push([])
-              })
-            }
-          >
-            <Trash2 />
-          </button>
-          <button type="button" className="subtle-button export-button" onClick={exportPng}>
-            <Download />
-            <span>Export PNG</span>
-          </button>
-        </div>
+        {preferences.mode === 'drawing' ? (
+          <span className="drawing-mode-tag">
+            <i />
+            Drawing Mode
+          </span>
+        ) : (
+          strokes.length === 1 && strokes[0].neon && <span className="drawing-mode-tag">Sample Stroke</span>
+        )}
       </div>
       <div className="drawing-tools">
         <div className="brushes" aria-label="Drawing tools">
@@ -269,28 +267,6 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
               </div>
             )}
           </div>
-        </div>
-        <div className="history-tools">
-          <button
-            type="button"
-            className="icon-button tool-button"
-            title="Undo"
-            aria-label="Undo"
-            disabled={history.index === 0}
-            onClick={undo}
-          >
-            <Undo2 />
-          </button>
-          <button
-            type="button"
-            className="icon-button tool-button"
-            title="Redo"
-            aria-label="Redo"
-            disabled={history.index === history.entries.length - 1}
-            onClick={redo}
-          >
-            <Redo2 />
-          </button>
         </div>
       </div>
       <div className="artboard">
@@ -378,20 +354,71 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
         <span className="board-corner bottom-left" />
         <span className="board-corner bottom-right" />
       </div>
-      <div className="drawing-footer">
-        <div className="swatches" aria-label="Drawing colors">
-          {colors.map((color) => (
-            <button
-              key={color}
-              type="button"
-              className={color === preferences.color ? 'active-swatch' : ''}
-              style={{ '--swatch': color } as React.CSSProperties}
-              title={color}
-              aria-label={`Color ${color}`}
-              aria-pressed={color === preferences.color}
-              onClick={() => setPreferences({ color })}
-            />
-          ))}
+      <div className="drawing-actions">
+        <div className="history-tools">
+          <button
+            type="button"
+            className="icon-button"
+            title="Undo"
+            aria-label="Undo"
+            disabled={history.index === 0}
+            onClick={undo}
+          >
+            <Undo2 />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="Redo"
+            aria-label="Redo"
+            disabled={history.index === history.entries.length - 1}
+            onClick={redo}
+          >
+            <Redo2 />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={exportPng}
+            title="Export PNG"
+            aria-label="Export PNG"
+          >
+            <Download />
+          </button>
+        </div>
+        <button
+          type="button"
+          className="subtle-button danger-hover"
+          disabled={!strokes.length}
+          onClick={() =>
+            confirm('Clear the canvas?', () => {
+              end(true)
+              push([])
+            })
+          }
+        >
+          <Trash2 /> Clear Canvas
+        </button>
+      </div>
+    </section>
+  )
+}
+
+export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'preferences' | 'setPreferences'>) {
+  return (
+    <section className="panel brush-panel" aria-labelledby="brush-title">
+      <div className="panel-heading">
+        <div className="panel-title">
+          <span className="panel-icon cyan">
+            <PenLine />
+          </span>
+          <h2 id="brush-title">Pen &amp; Brush Settings</h2>
+        </div>
+      </div>
+      <div className="brush-body">
+        <div className="brush-label">
+          <label htmlFor="brush-thickness">Brush Thickness</label>
+          <span>{preferences.width} px</span>
         </div>
         <div className="brush-size">
           <button
@@ -400,12 +427,12 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             title="Thinner brush"
             aria-label="Thinner brush"
             disabled={preferences.width <= 1}
-            onClick={() => setPreferences({ width: Math.max(1, preferences.width - 1) })}
+            onClick={() => setPreferences({ width: preferences.width - 1 })}
           >
             <Minus />
           </button>
           <input
-            aria-label="Brush thickness"
+            id="brush-thickness"
             type="range"
             min="1"
             max="28"
@@ -418,11 +445,25 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             title="Thicker brush"
             aria-label="Thicker brush"
             disabled={preferences.width >= 28}
-            onClick={() => setPreferences({ width: Math.min(28, preferences.width + 1) })}
+            onClick={() => setPreferences({ width: preferences.width + 1 })}
           >
             <Plus />
           </button>
-          <span>{preferences.width} px</span>
+        </div>
+        <div className="brush-label color-label">Pen Color</div>
+        <div className="swatches" aria-label="Drawing colors">
+          {colors.map(([label, color]) => (
+            <button
+              key={color}
+              type="button"
+              className={color === preferences.color ? 'active-swatch' : ''}
+              style={{ '--swatch': color } as React.CSSProperties}
+              title={label}
+              aria-label={`${label} pen color`}
+              aria-pressed={color === preferences.color}
+              onClick={() => setPreferences({ color })}
+            />
+          ))}
         </div>
       </div>
     </section>

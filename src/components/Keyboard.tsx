@@ -5,22 +5,23 @@ import {
   ArrowLeft,
   ArrowRight,
   CaseUpper,
+  CircleCheck,
   Clipboard,
   Delete,
   Keyboard as KeyboardIcon,
-  Space,
+  MessageSquareText,
   Sparkles,
   Trash2,
 } from 'lucide-react'
 import type { Preferences } from '../core/preferences'
 import { correctClosingWord, replaceSelection, suggestions } from '../core/typing'
 
-const rows = ['`1234567890-=', 'qwertyuiop[]\\', "asdfghjkl;'", 'zxcvbnm,./']
-const shifted = ['~!@#$%^&*()_+', 'QWERTYUIOP{}|', 'ASDFGHJKL:"', 'ZXCVBNM<>?']
-const symbols = ['1234567890', '!@#$%^&*()', '-_+=[]{}<>', '`~|\\:;"\',.?/']
+const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+const symbols = ['1234567890', '!@#$%^&*()-_+=', '[]{}<>`~|\\:;"\',.?/']
 
 interface Props {
   preferences: Preferences
+  setPreferences: (patch: Partial<Preferences>) => void
   text: string
   setText: (text: string) => void
   onTyped: (amount: number) => void
@@ -28,13 +29,14 @@ interface Props {
   confirm: (title: string, action: () => void) => void
 }
 
-export function KeyboardPanel({ preferences, text, setText, onTyped, notify, confirm }: Props) {
+export function KeyboardPanel({ preferences, setPreferences, text, setText, onTyped, notify, confirm }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const cursor = useRef({ start: text.length, end: text.length })
   const audio = useRef<AudioContext | null>(null)
   const [shift, setShift] = useState(false)
   const [caps, setCaps] = useState(false)
   const [symbol, setSymbol] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(true)
   const [pressed, setPressed] = useState('')
   const pressedTimer = useRef<number | undefined>(undefined)
   const [suggestionCaret, setSuggestionCaret] = useState(text.length)
@@ -164,8 +166,39 @@ export function KeyboardPanel({ preferences, text, setText, onTyped, notify, con
           </span>
           <div>
             <h2 id="keyboard-title">Virtual Keyboard</h2>
-            <p>Gesture-enabled QWERTY</p>
+            <span className="panel-subtitle">(Gesture Typing)</span>
           </div>
+        </div>
+        <div className="typing-controls">
+          <button
+            type="button"
+            className="subtle-button typing-chip"
+            aria-pressed={preferences.predictive}
+            onClick={() => setPreferences({ predictive: !preferences.predictive })}
+          >
+            <Sparkles /> Predictive Text
+          </button>
+          <button
+            type="button"
+            className="subtle-button typing-chip"
+            aria-pressed={preferences.autocorrect}
+            onClick={() => setPreferences({ autocorrect: !preferences.autocorrect })}
+          >
+            <CircleCheck /> Auto-Correct
+          </button>
+          <button
+            type="button"
+            className="subtle-button typing-chip"
+            aria-pressed={preferences.predictive && showSuggestions}
+            onClick={() => {
+              if (!preferences.predictive) {
+                setPreferences({ predictive: true })
+                setShowSuggestions(true)
+              } else setShowSuggestions(!showSuggestions)
+            }}
+          >
+            <MessageSquareText /> Word Suggestion
+          </button>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -195,70 +228,77 @@ export function KeyboardPanel({ preferences, text, setText, onTyped, notify, con
           </button>
         </div>
       </div>
-      <div className="editor">
-        <textarea
-          ref={input}
-          value={text}
-          placeholder="Start typing with your gestures…"
-          aria-label="Text output"
-          spellCheck={false}
-          onSelect={rememberSelection}
-          onKeyUp={rememberSelection}
-          onChange={(event) => {
-            const native = event.nativeEvent as InputEvent
-            const caret = event.target.selectionStart
-            const raw = event.target.value
-            const prefix = raw.slice(0, caret)
-            const corrected =
-              preferences.autocorrect && !native.isComposing && native.inputType === 'insertText'
-                ? correctClosingWord(prefix)
-                : prefix
-            setText(corrected + raw.slice(caret))
-            placeCaret(corrected.length)
-            if (
-              native.inputType === 'insertText' ||
-              native.inputType === 'insertLineBreak' ||
-              native.inputType === 'insertCompositionText'
-            ) {
-              onTyped(native.data ? Array.from(native.data).length : 1)
-              sound()
-            }
-          }}
-        />
-        <span className="char-count">{Array.from(text).length} chars</span>
-      </div>
-      <div className="suggestions" aria-label="Predictive text suggestions">
-        <Sparkles aria-hidden="true" />
-        {suggestionList.length ? (
-          suggestionList.map((word) => (
-            <button
-              key={word}
-              type="button"
-              title={`Insert ${word}`}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                const anchor = cursor.current.start
-                const fragment = text.slice(0, anchor).match(/[a-z']+$/i)?.[0] ?? ''
-                const remainder = text.slice(anchor).match(/^[a-z']+/i)?.[0] ?? ''
-                update(
-                  `${word} `,
-                  anchor - fragment.length,
-                  Math.max(cursor.current.end, anchor + remainder.length),
-                )
-              }}
-            >
-              {word}
-            </button>
-          ))
-        ) : (
-          <span>No suggestions</span>
+      <div className="composition-row">
+        <div className="editor">
+          <textarea
+            ref={input}
+            value={text}
+            placeholder="Start typing with your gestures…"
+            aria-label="Text output"
+            spellCheck={false}
+            onSelect={rememberSelection}
+            onKeyUp={rememberSelection}
+            onChange={(event) => {
+              const native = event.nativeEvent as InputEvent
+              const caret = event.target.selectionStart
+              const raw = event.target.value
+              const prefix = raw.slice(0, caret)
+              const corrected =
+                preferences.autocorrect && !native.isComposing && native.inputType === 'insertText'
+                  ? correctClosingWord(prefix)
+                  : prefix
+              setText(corrected + raw.slice(caret))
+              placeCaret(corrected.length)
+              if (
+                native.inputType === 'insertText' ||
+                native.inputType === 'insertLineBreak' ||
+                native.inputType === 'insertCompositionText'
+              ) {
+                onTyped(native.data ? Array.from(native.data).length : 1)
+                sound()
+              }
+            }}
+          />
+          <span className="char-count">{Array.from(text).length} chars</span>
+        </div>
+        {preferences.predictive && showSuggestions && (
+          <div className="suggestions" aria-label="Predictive text suggestions">
+            <Sparkles aria-hidden="true" />
+            {suggestionList.length ? (
+              suggestionList.map((word) => (
+                <button
+                  key={word}
+                  type="button"
+                  title={`Insert ${word}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const anchor = cursor.current.start
+                    const fragment = text.slice(0, anchor).match(/[a-z']+$/i)?.[0] ?? ''
+                    const remainder = text.slice(anchor).match(/^[a-z']+/i)?.[0] ?? ''
+                    update(
+                      `${word} `,
+                      anchor - fragment.length,
+                      Math.max(cursor.current.end, anchor + remainder.length),
+                    )
+                  }}
+                >
+                  {word}
+                </button>
+              ))
+            ) : (
+              <span>No suggestions</span>
+            )}
+          </div>
         )}
-        <span className="prediction-label">PREDICTIVE TEXT</span>
       </div>
-      <div className="keys" aria-label="QWERTY keyboard">
+      <div
+        className={`keys ${symbol ? 'keys-symbols' : ''}`}
+        aria-label={symbol ? 'Number and symbol keyboard' : 'QWERTY keyboard'}
+      >
         {(symbol ? symbols : rows).map((row, rowIndex) => (
           <div className={`key-row key-row-${rowIndex}`} key={rowIndex}>
-            {rowIndex === 2 &&
+            {!symbol &&
+              rowIndex === 1 &&
               button(
                 <>
                   <CaseUpper />
@@ -269,11 +309,11 @@ export function KeyboardPanel({ preferences, text, setText, onTyped, notify, con
                 caps,
                 'Caps Lock',
               )}
-            {rowIndex === 3 &&
+            {!symbol &&
+              rowIndex === 2 &&
               button(
                 <>
                   <ArrowBigUp />
-                  <span>Shift</span>
                 </>,
                 'shift',
                 'key-wide',
@@ -281,16 +321,7 @@ export function KeyboardPanel({ preferences, text, setText, onTyped, notify, con
                 'Shift',
               )}
             {Array.from(row).map((key, index) => {
-              const letter = /^[a-z]$/.test(key)
-              const output = symbol
-                ? key
-                : letter
-                  ? shift !== caps
-                    ? key.toUpperCase()
-                    : key
-                  : shift
-                    ? shifted[rowIndex][index]
-                    : key
+              const output = !symbol && shift !== caps ? key.toUpperCase() : key
               const id = `${rowIndex}-${index}`
               return (
                 <button
@@ -302,39 +333,28 @@ export function KeyboardPanel({ preferences, text, setText, onTyped, notify, con
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => press(output, id)}
                 >
-                  {!symbol && rowIndex === 0 && <small>{shift ? key : shifted[0][index]}</small>}
-                  <span>{letter ? output.toUpperCase() : output}</span>
+                  <span>{symbol ? output : output.toUpperCase()}</span>
                 </button>
               )
             })}
-            {rowIndex === 0 && button(<Delete />, 'backspace', 'key-wide', false, 'Backspace')}
-            {rowIndex === 2 &&
-              button(
-                <>
-                  <ArrowDownLeft />
-                  <span>Enter</span>
-                </>,
-                '\n',
-                'key-wide key-enter',
-                false,
-                'Enter',
-              )}
+            {rowIndex === 2 && button(<Delete />, 'backspace', 'key-wide', false, 'Backspace')}
           </div>
         ))}
         <div className="key-row key-bottom">
-          {button(symbol ? 'ABC' : '?123', 'symbol', 'key-wide', symbol, 'Toggle symbols')}
+          {button(symbol ? 'ABC' : '123', 'symbol', 'key-meta', symbol, 'Toggle symbols')}
+          {button(<ArrowLeft />, 'left', 'key-meta', false, 'Move caret left')}
+          {button(<ArrowRight />, 'right', 'key-meta', false, 'Move caret right')}
+          {button('Space', ' ', 'key-space', false, 'Space')}
           {button(
             <>
-              <Space />
-              <span>Space</span>
+              <ArrowDownLeft />
+              <span>Enter</span>
             </>,
-            ' ',
-            'key-space',
+            '\n',
+            'key-wide key-enter',
             false,
-            'Space',
+            'Enter',
           )}
-          {button(<ArrowLeft />, 'left', '', false, 'Move caret left')}
-          {button(<ArrowRight />, 'right', '', false, 'Move caret right')}
         </div>
       </div>
     </section>

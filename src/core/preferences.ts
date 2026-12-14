@@ -20,6 +20,7 @@ export interface Preferences {
   hoverDelay: number
   sounds: boolean
   autocorrect: boolean
+  predictive: boolean
   skeleton: boolean
   cameraId: string
   bounds: Bounds
@@ -39,13 +40,14 @@ export const defaults: Preferences = {
   hoverDelay: 105,
   sounds: false,
   autocorrect: false,
+  predictive: true,
   skeleton: true,
   cameraId: '',
   bounds: defaultBounds,
   pinch: 0.31,
   tool: 'pen',
-  color: '#28e2fc',
-  width: 4,
+  color: '#ffed1a',
+  width: 6,
 }
 
 export const presets = [

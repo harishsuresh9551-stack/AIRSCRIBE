@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Rebuilt the desktop dashboard around the supplied reference, including the neon header, compact sidebar, split webcam and canvas, full-width keyboard, and right-hand controls.
+- Added direct keyboard switches for predictive text and autocorrect, an expanded symbol layout, a separate brush settings panel, and measured confidence and status displays.
+- Added a labelled standby image with a local landmark overlay and an editable neon sample stroke.
+
 ## 1.0.0
 
 - Added the AIRSCRIBE workspace for gesture typing, drawing, and navigation with mouse, touch, and keyboard fallbacks.
