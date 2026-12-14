@@ -45,32 +45,7 @@ const connections = [
   [18, 19],
   [19, 20],
 ]
-// MediaPipe coordinates for the bundled photo. The preview never feeds the gesture engine.
-const guide: Landmark[] = [
-  [0.7727, 0.6993],
-  [0.7145, 0.6531],
-  [0.6733, 0.5779],
-  [0.6441, 0.5136],
-  [0.6125, 0.4731],
-  [0.7294, 0.4637],
-  [0.7171, 0.3765],
-  [0.7117, 0.3217],
-  [0.7081, 0.2745],
-  [0.7701, 0.4577],
-  [0.7738, 0.3626],
-  [0.7762, 0.3034],
-  [0.7771, 0.2569],
-  [0.8073, 0.4771],
-  [0.8223, 0.3921],
-  [0.8302, 0.3369],
-  [0.836, 0.2905],
-  [0.8399, 0.5137],
-  [0.8664, 0.4561],
-  [0.8833, 0.4172],
-  [0.8981, 0.3805],
-].map(([x, y]) => ({ x, y, z: 0 }))
-
-export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][], aspect: number, preview = false) {
+export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][], aspect: number) {
   if (!canvas) return
   const context = canvas.getContext('2d')
   const width = canvas.clientWidth,
@@ -83,15 +58,13 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
   }
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
   context.clearRect(0, 0, width, height)
-  const fit = preview ? Math.max : Math.min
-  const w = fit(width, height * aspect)
-  const h = fit(height, width / aspect)
+  const w = Math.min(width, height * aspect)
+  const h = Math.min(height, width / aspect)
   const left = (width - w) / 2,
     top = (height - h) / 2
   for (const hand of hands) {
     if (hand.length < 21) continue
-    const xy = (index: number) =>
-      [left + (preview ? hand[index].x : 1 - hand[index].x) * w, top + hand[index].y * h] as const
+    const xy = (index: number) => [left + (1 - hand[index].x) * w, top + hand[index].y * h] as const
     const gradient = context.createLinearGradient(left + w, top, left, top + h)
     gradient.addColorStop(0, '#76faff')
     gradient.addColorStop(0.45, '#03eaff')
@@ -103,7 +76,7 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
       context.lineTo(x, y)
     }
     context.closePath()
-    context.fillStyle = preview ? '#6755f025' : '#17196848'
+    context.fillStyle = '#17196848'
     context.fill()
     context.beginPath()
     for (const [from, to] of connections) {
@@ -136,9 +109,9 @@ export function useSkeleton(
 ) {
   useEffect(() => {
     const draw = () => {
-      if (status === 'idle' || status === 'error') paintHand(canvas.current, [guide], 4 / 3, true)
-      else if (latest.current) paintHand(canvas.current, latest.current.hands, latest.current.aspect)
-      else paintHand(canvas.current, [], 1)
+      if ((status === 'live' || status === 'starting') && latest.current) {
+        paintHand(canvas.current, latest.current.hands, latest.current.aspect)
+      } else paintHand(canvas.current, [], 1)
     }
     const observer = new ResizeObserver(draw)
     if (canvas.current) observer.observe(canvas.current)
@@ -195,7 +168,13 @@ export function CameraPanel({
         </span>
       </div>
       <div className={`camera-view ${active ? 'camera-active' : ''}`}>
-        {!active && <img className="standby-image" src={`${import.meta.env.BASE_URL}camera-standby.png`} alt="" />}
+        {!active && (
+          <img
+            className="standby-image"
+            src={`${import.meta.env.BASE_URL}camera-standby.jpg`}
+            alt="Standby portrait"
+          />
+        )}
         <video ref={videoRef} autoPlay playsInline muted aria-label="Mirrored camera feed" />
         <canvas ref={skeletonRef} aria-hidden="true" />
         <span className="board-corner top-left" />

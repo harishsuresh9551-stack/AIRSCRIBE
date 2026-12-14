@@ -49,6 +49,7 @@ const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
 ]
 
 export type CanvasHistory = { entries: Stroke[][]; index: number }
+type StrokeSource = 'pointer' | 'keyboard' | 'gesture'
 export function initialCanvas(): CanvasHistory {
   return { entries: [[], [rainbowSample()]], index: 1 }
 }
@@ -65,6 +66,7 @@ interface Props {
 export function DrawingPanel({ preferences, setPreferences, history, setHistory, confirm, notify }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stroke = useRef<Stroke | null>(null)
+  const strokeSource = useRef<StrokeSource | null>(null)
   const pointer = useRef<number | null>(null)
   const keyboardPoint = useRef<Point>({ x: 0.5, y: 0.5 })
   const keyboardCursor = useRef<HTMLSpanElement>(null)
@@ -106,10 +108,11 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     return () => observer.disconnect()
   }, [])
 
-  const begin = (point: Point) => {
+  const begin = (point: Point, source: StrokeSource) => {
     if (stroke.current) return
     const { tool, color, width } = callbacks.current.preferences
     stroke.current = { tool, color, width, points: [point] }
+    strokeSource.current = source
     setActive(true)
     redraw()
   }
@@ -129,8 +132,9 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     }
   }
 
-  const push = (items: Stroke[]) =>
+  const push = (next: (items: Stroke[]) => Stroke[]) =>
     setHistory((previous) => {
+      const items = next(previous.entries[previous.index])
       const entries = [...previous.entries.slice(Math.max(0, previous.index - 59), previous.index + 1), items]
       return { entries, index: entries.length - 1 }
     })
@@ -139,12 +143,10 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     const item = stroke.current
     if (!item) return
     stroke.current = null
+    strokeSource.current = null
     setActive(false)
     if (cancelled || (shapes.includes(item.tool) && item.points.length < 2)) redraw()
-    else {
-      const current = callbacks.current.history
-      push([...current.entries[current.index], item])
-    }
+    else push((items) => [...items, item])
   }
 
   const localPoint = (x: number, y: number) => {
@@ -159,7 +161,11 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       const { type, x, y } = (event as CustomEvent<{ type: string; x: number; y: number }>).detail
       if (pointer.current !== null || !canvasRef.current) return
       const point = localPoint(x, y)
-      if (type === 'dragstart') begin(point)
+      if (type === 'dragstart') {
+        begin(point, 'gesture')
+        return
+      }
+      if (strokeSource.current !== 'gesture') return
       if (type === 'dragmove') move(point)
       if (type === 'dragend') {
         move(point)
@@ -290,7 +296,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             if (event.button !== 0 || stroke.current) return
             pointer.current = event.pointerId
             event.currentTarget.setPointerCapture(event.pointerId)
-            begin(localPoint(event.clientX, event.clientY))
+            begin(localPoint(event.clientX, event.clientY), 'pointer')
           }}
           onPointerMove={(event) => {
             if (pointer.current === event.pointerId) move(localPoint(event.clientX, event.clientY))
@@ -326,9 +332,9 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             }
             if (event.code === 'Space') {
               event.preventDefault()
-              if (!event.repeat && pointer.current === null) {
-                if (stroke.current) end()
-                else begin({ ...point })
+              if (!event.repeat) {
+                if (strokeSource.current === 'keyboard') end()
+                else if (!stroke.current) begin({ ...point }, 'keyboard')
               }
               return
             }
@@ -342,10 +348,10 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
               keyboardCursor.current.style.left = `${point.x * 100}%`
               keyboardCursor.current.style.top = `${point.y * 100}%`
             }
-            if (pointer.current === null) move({ ...point })
+            if (strokeSource.current === 'keyboard') move({ ...point })
           }}
           onBlur={() => {
-            if (pointer.current === null) end()
+            if (strokeSource.current === 'keyboard') end()
           }}
         />
         <span className="canvas-keyboard-cursor" ref={keyboardCursor} aria-hidden="true" />
@@ -394,7 +400,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
           onClick={() =>
             confirm('Clear the canvas?', () => {
               end(true)
-              push([])
+              push(() => [])
             })
           }
         >

@@ -209,7 +209,7 @@ body {
 .camera-view video { display: none; transform: scaleX(-1); }
 .camera-view.camera-active video { display: block; }
 .camera-view canvas { z-index: 1; pointer-events: none; }
-.camera-view .standby-image { object-fit: cover; }
+.camera-view .standby-image { object-fit: cover; object-position: center 12%; }
 .camera-watermark { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 5px; top: 9px; left: 9px; font-size: clamp(8px, .63vw, 12px); font-weight: 700; letter-spacing: .06em; color: #eef4ff; background: #070b268c; border: 1px solid #7494bb6b; border-radius: 999px; padding: 4px 7px; }
 .camera-watermark svg { width: 12px; height: 12px; color: #68e5ff; }
 .camera-label { position: absolute; z-index: 2; left: 7px; right: 7px; bottom: 7px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }

@@ -329,16 +329,17 @@ export default function App() {
     const node = state.current.overlay
       ? document.querySelector<HTMLElement>('[data-modal-cursor]')
       : cursor.current
+    const target = result.target ? elementFor(result.target) : null
     if (node) {
       node.hidden = !result.point
       if (result.point) {
-        const point = viewport(result.point)
+        const key = result.target?.kind === 'key' && result.progress === 1 ? target?.getBoundingClientRect() : null
+        const point = key ? { x: key.left + key.width / 2, y: key.top + key.height / 2 } : viewport(result.point)
         node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
         node.style.setProperty('--progress', `${Math.round(result.progress * 100)}%`)
         node.dataset.pose = result.paused ? 'paused' : result.pose
       }
     }
-    const target = result.target ? elementFor(result.target) : null
     if (highlight.current !== target) {
       highlight.current?.classList.remove('air-hover')
       target?.classList.add('air-hover')

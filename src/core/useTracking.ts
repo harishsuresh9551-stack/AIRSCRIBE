@@ -284,9 +284,16 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
         } else void fallback()
       } catch (cause) {
         const name = cause instanceof Error ? cause.name : ''
-        if (name === 'NotAllowedError')
-          fail('Camera permission was declined. Allow access in your browser and try again.')
-        else if (name === 'NotFoundError' || name === 'OverconstrainedError')
+        if (name === 'NotAllowedError') {
+          const systemDenied = cause instanceof Error && /(?:by|from) (?:the )?system/i.test(cause.message)
+          if (systemDenied) {
+            fail(
+              navigator.userAgent.includes('Windows')
+                ? 'Windows blocked camera access. In Settings → Privacy & security → Camera, allow desktop apps to access the camera.'
+                : 'The operating system blocked camera access. Allow camera access for your browser in system settings.',
+            )
+          } else fail('Camera permission was declined. Allow access in your browser and try again.')
+        } else if (name === 'NotFoundError' || name === 'OverconstrainedError')
           fail('The selected camera is unavailable. Choose another camera and try again.')
         else if (name === 'NotReadableError') fail('The camera is busy or could not be opened.')
         else fail(cause instanceof Error ? cause.message : 'Camera access failed.')

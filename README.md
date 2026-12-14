@@ -26,7 +26,7 @@ The production build is in `dist/`. Serve that folder over HTTP on localhost or 
 
 The reference layout places the camera and canvas above the keyboard, with Modes, Gesture Library, System Dashboard, and Pen & Brush Settings on the right. The shortcut strip opens calibration, gesture guidance, mode controls, settings, and the labelled accuracy test. The keyboard’s 123 key opens the number and symbol layout.
 
-The camera shows an illustrated standby photo with a labelled landmark preview until you start it. The canvas starts with an editable neon sample stroke. Use **Undo** or **Clear Canvas** for a blank canvas.
+The camera shows the standby portrait until you start it. Landmarks appear on the live feed when MediaPipe detects a hand. The canvas starts with an editable neon sample stroke. Use **Undo** or **Clear Canvas** for a blank canvas.
 
 - **Typing**. Point at a virtual key, wait for the cursor ring to fill, pinch your thumb and index finger together, then release. Use the onscreen keys or type directly in the text area. Selecting a suggestion inserts it at the caret. Optional autocorrect handles common English typos.
 - **Drawing**. Hold a pinch and move it on the canvas. Release to finish the stroke or shape. In Drawing mode, point first and then hold a fist to open the clear confirmation. Mouse and touch drawing work in every mode. With keyboard focus on the canvas, use the arrow keys to move and Space to start or finish a stroke. Escape cancels the current stroke. Ctrl+Z or ⌘Z undoes and adding Shift redoes. PNG export saves the artwork with transparency.

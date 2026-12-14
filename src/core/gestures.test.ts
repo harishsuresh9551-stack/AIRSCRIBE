@@ -111,6 +111,19 @@ describe('gesture state transitions', () => {
       expect.objectContaining({ type: 'click', target: key }),
     ])
   })
+  it('rejects a pinch that moves far from its settled key before it closes', () => {
+    const { run, settle } = runner()
+    settle()
+    run(175, landmarks({ ratio: 0.2, x: 0.83 }))
+    expect(run(250, landmarks({ x: 0.83 })).actions).toEqual([])
+  })
+  it('gives a compact pinch priority over fist clearing in Typing mode', () => {
+    const { run, settle } = runner()
+    settle()
+    const compact = landmarks({ pose: 'fist', yOffset: -0.275 })
+    expect(run(175, compact).pose).toBe('pinch')
+    expect(run(250).actions).toEqual([expect.objectContaining({ type: 'click', target: key })])
+  })
   it('cancels a click when the hand leaves or moves too far', () => {
     const lost = runner()
     lost.settle()
@@ -147,6 +160,19 @@ describe('gesture state transitions', () => {
     settle(350)
     run(530, landmarks({ ratio: 0.2 }))
     expect(run(570, null).actions[0]?.type).toBe('cancel')
+  })
+  it('anchors a stroke before pinch closure and finishes at the last held position', () => {
+    const { run, settle } = runner(() => canvas, { mode: 'drawing' })
+    settle()
+    const started = run(175, landmarks({ ratio: 0.2, x: 0.53 }))
+    expect(started.actions[0]).toMatchObject({
+      type: 'dragstart',
+      target: canvas,
+      point: { x: 0.5, y: expect.closeTo(0.315) },
+    })
+    const held = run(225, landmarks({ ratio: 0.2, x: 0.62 }))
+    const released = run(270, landmarks({ x: 0.82 }))
+    expect(released.actions).toEqual([{ ...held.actions[0], type: 'dragend' }])
   })
   it('disables drawing pinches outside Drawing mode', () => {
     const { run, settle } = runner(() => canvas, { mode: 'typing' })

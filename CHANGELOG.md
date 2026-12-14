@@ -6,6 +6,7 @@
 - Added direct keyboard switches for predictive text and autocorrect, an expanded symbol layout, a separate brush settings panel, and measured confidence and status displays.
 - Added a labelled standby image with a local landmark overlay and an editable neon sample stroke.
 - Added the Drawing-mode fist shortcut with a hold-to-request confirmation, contextual gesture help, and an expanded labelled pose test.
+- Replaced the standby portrait with the supplied photo, clarified system camera permission errors, and tightened pinch selection and stroke handling.
 
 ## 1.0.0
 

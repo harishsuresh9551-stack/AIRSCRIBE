@@ -25,6 +25,7 @@ const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n))
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const blend = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 const fistHoldTime = 850
+const maxPinchTravel = 0.085
 
 export function pinchRatio(hand: Landmark[], aspect = 1) {
   const imageDistance = (a: Point, b: Point) => Math.hypot((a.x - b.x) * aspect, a.y - b.y)
@@ -93,11 +94,17 @@ export class OneEuroFilter {
   }
 }
 
-type Press = { target: Target; from: Point; at: number; dragging: boolean; cancelled: boolean }
+type Press = {
+  target: Target
+  from: Point
+  at: number
+  drag?: { point: Point; offset: Point }
+  cancelled: boolean
+}
 
 export class GestureEngine {
   private filter = new OneEuroFilter()
-  private hovering: { target: Target; at: number; origin: Point } | null = null
+  private hovering: { target: Target; at: number; origin: Point; point: Point } | null = null
   private press: Press | null = null
   private pinching = false
   private needsRelease = true
@@ -110,11 +117,10 @@ export class GestureEngine {
   private swipeStart: { point: Point; at: number } | null = null
   private lastSwipe = -Infinity
   private lastFrame = -Infinity
-  private point: Point = { x: 0.5, y: 0.5 }
 
   reset(): GestureAction[] {
-    const events: GestureAction[] = this.press?.dragging
-      ? [{ type: 'cancel', target: this.press.target, point: this.point }]
+    const events: GestureAction[] = this.press?.drag
+      ? [{ type: 'cancel', target: this.press.target, point: this.press.drag.point }]
       : []
     this.press = null
     this.hovering = null
@@ -150,12 +156,12 @@ export class GestureEngine {
       y: clamp((index.y - opts.bounds.top) / (opts.bounds.bottom - opts.bounds.top)),
     }
     const point = this.filter.update(raw, time, opts.sensitivity)
-    this.point = point
     const ratio = pinchRatio(hand, opts.aspect)
     const wasPinching = this.pinching
     this.pinching = ratio < opts.pinch + (wasPinching ? 0.13 : 0)
     if (!this.pinching) this.needsRelease = false
-    const pose = handPose(hand, this.pinching, !this.press)
+    const canClear = opts.mode === 'drawing' && opts.allowClear === true
+    const pose = handPose(hand, this.pinching, canClear && !this.press)
     if (pose !== this.pose) {
       this.pose = pose
       this.poseAt = time
@@ -163,7 +169,8 @@ export class GestureEngine {
     }
 
     if (pose === 'palm') {
-      if (this.press?.dragging) actions.push({ type: 'cancel', target: this.press.target, point })
+      if (this.press?.drag)
+        actions.push({ type: 'cancel', target: this.press.target, point: this.press.drag.point })
       this.press = null
       this.hovering = null
       this.fistArmed = false
@@ -173,8 +180,7 @@ export class GestureEngine {
 
     if (pose === 'point' && !this.paused && time - this.poseAt >= 120) this.fistArmed = true
     if (pose === 'fist') this.hovering = null
-    const holdingFist =
-      pose === 'fist' && opts.allowClear && opts.mode === 'drawing' && this.fistArmed && !this.paused
+    const holdingFist = pose === 'fist' && canClear && this.fistArmed && !this.paused
     const fistProgress = holdingFist ? clamp((time - this.poseAt) / fistHoldTime) : 0
     if (fistProgress === 1) {
       this.fistArmed = false
@@ -201,28 +207,35 @@ export class GestureEngine {
       !this.paused &&
       stable &&
       this.hovering &&
+      distance(this.hovering.point, point) <= maxPinchTravel &&
       time - this.lastAction >= opts.debounce
     ) {
       const target = this.hovering.target
-      const drag = target.kind === 'range' || (target.kind === 'canvas' && opts.mode === 'drawing')
-      if (target.kind !== 'canvas' || drag) {
-        this.press = { target, from: point, at: time, dragging: drag, cancelled: false }
-        if (drag) actions.push({ type: 'dragstart', target, point })
+      if (target.kind !== 'canvas' || opts.mode === 'drawing') {
+        const anchor = target.kind === 'canvas' ? this.hovering.point : point
+        const drag =
+          target.kind === 'canvas' || target.kind === 'range'
+            ? { point: anchor, offset: { x: anchor.x - point.x, y: anchor.y - point.y } }
+            : undefined
+        this.press = { target, from: point, at: time, drag, cancelled: false }
+        if (drag) actions.push({ type: 'dragstart', target, point: anchor })
       }
     }
 
     if (this.press && this.pinching) {
       const press = this.press
-      if (press.dragging) actions.push({ type: 'dragmove', target: press.target, point })
-      else if (distance(press.from, point) > 0.085 || time - press.at > 1800) press.cancelled = true
+      if (press.drag) {
+        press.drag.point = { x: clamp(point.x + press.drag.offset.x), y: clamp(point.y + press.drag.offset.y) }
+        actions.push({ type: 'dragmove', target: press.target, point: press.drag.point })
+      } else if (distance(press.from, point) > maxPinchTravel || time - press.at > 1800) press.cancelled = true
     }
 
     if (wasPinching && !this.pinching && this.press) {
       const press = this.press
-      if (press.dragging) actions.push({ type: 'dragend', target: press.target, point })
+      if (press.drag) actions.push({ type: 'dragend', target: press.target, point: press.drag.point })
       else if (
         !press.cancelled &&
-        distance(press.from, point) <= 0.085 &&
+        distance(press.from, point) <= maxPinchTravel &&
         time - press.at >= 55 &&
         time - press.at <= 1800
       ) {
@@ -240,8 +253,8 @@ export class GestureEngine {
         over.id !== this.hovering.target.id ||
         distance(point, this.hovering.origin) > 0.038
       ) {
-        this.hovering = { target: over, at: time, origin: point }
-      }
+        this.hovering = { target: over, at: time, origin: point, point }
+      } else this.hovering.point = point
     } else if (!this.pinching) this.hovering = null
 
     if (opts.mode === 'control' && pose === 'point' && !this.paused && time - this.lastSwipe > 700) {
