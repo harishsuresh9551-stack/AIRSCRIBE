@@ -114,9 +114,13 @@ export function Settings({
   const toggles = [
     { key: 'sounds', label: 'Keyboard sounds' },
     { key: 'autocorrect', label: 'Autocorrect common typos' },
+    { key: 'predictive', label: 'Predictive text suggestions' },
     { key: 'skeleton', label: 'Neon skeleton overlay' },
     { key: 'mirror', label: 'Mirror webcam feed' },
     { key: 'arDirectMapping', label: '1:1 AR fingertip lock' },
+    { key: 'accessibility', label: 'Accessibility mode (large targets + tremor filter)' },
+    { key: 'palmPauseEnabled', label: 'Open palm pause / resume gesture' },
+    { key: 'fistClearEnabled', label: 'Closed fist clear-canvas gesture' },
   ] as const
   return (
     <div className="subpage">

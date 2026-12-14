@@ -247,11 +247,10 @@ export function CameraPanel({
       </div>
       <div className={`camera-view ${active ? 'camera-active' : ''}`}>
         {!active && (
-          <img
-            className="standby-image"
-            src={`${import.meta.env.BASE_URL}camera-standby.jpg`}
-            alt="Standby portrait"
-          />
+          <div className="camera-standby-hud" aria-hidden="true">
+            <Camera />
+            <span>Live camera ready</span>
+          </div>
         )}
         <video
           ref={videoRef}
@@ -367,18 +366,18 @@ export function CameraPanel({
 }
 
 export const gestureGuide = [
-  { title: 'Index Point', subtitle: 'Move the cursor', icon: MousePointer2, color: 'cyan' },
-  { title: 'Pinch', subtitle: 'Select a key or button', icon: Fingerprint, color: 'violet' },
-  { title: 'Pinch & Drag', subtitle: 'Draw or adjust a slider', icon: Move, color: 'blue' },
-  { title: 'Open Palm', subtitle: 'Pause gesture input', icon: Hand, color: 'pink' },
+  { title: 'Index Point', subtitle: 'Move the glowing fingertip cursor', icon: MousePointer2, color: 'cyan' },
+  { title: 'Pinch', subtitle: 'Select a key, brush, colour, or button', icon: Fingerprint, color: 'violet' },
+  { title: 'Pinch & Drag', subtitle: 'Write or draw in the air, or drag a slider', icon: Move, color: 'blue' },
+  { title: 'Open Palm', subtitle: 'Hold and release to pause or resume tracking', icon: Hand, color: 'pink' },
+  { title: 'Two Fingers', subtitle: 'Hold to switch between Drawing and Typing modes', icon: ArrowLeftRight, color: 'green' },
+  { title: 'Swipe', subtitle: 'Swipe Left / Right to Undo / Redo (or navigate in Control mode)', icon: Zap, color: 'amber' },
   {
     title: 'Fist',
-    subtitle: 'In Drawing mode, point first, then hold a fist to open the clear confirmation.',
+    subtitle: 'In Drawing mode, point first, then hold a fist to open clear confirmation',
     icon: HandFist,
     color: 'violet',
   },
-  { title: 'Two Fingers', subtitle: 'Hold to switch modes', icon: ArrowLeftRight, color: 'green' },
-  { title: 'Swipe', subtitle: 'Navigate in Control mode', icon: Zap, color: 'amber' },
 ]
 
 export function GestureLibrary({ onHelp }: { onHelp: (gesture?: string) => void }) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  ArrowUpRight,
   Circle,
   Download,
   Eraser,
@@ -14,14 +15,15 @@ import {
   Redo2,
   Save,
   Slash,
+  Sparkles,
   Square,
   Trash2,
   Triangle,
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import { paint, rainbowSample, shapes, type Stroke } from '../core/drawing'
-import type { Point } from '../core/gestures'
+import { paint, shapes, type Stroke } from '../core/drawing'
+import { videoFrameBox, type Point } from '../core/gestures'
 import type { Preferences, Tool } from '../core/preferences'
 
 export const colors = [
@@ -40,13 +42,15 @@ export const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'pencil', label: 'Pencil', icon: Pencil },
   { tool: 'marker', label: 'Marker', icon: Paintbrush },
   { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
-  { tool: 'eraser', label: 'Eraser', icon: Eraser },
+  { tool: 'neon', label: 'Neon brush', icon: Sparkles },
   { tool: 'rainbow', label: 'Rainbow pen', icon: Rainbow },
+  { tool: 'eraser', label: 'Eraser', icon: Eraser },
 ]
 export const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'line', label: 'Line', icon: Slash },
   { tool: 'rectangle', label: 'Rectangle', icon: Square },
-  { tool: 'ellipse', label: 'Ellipse', icon: Circle },
+  { tool: 'ellipse', label: 'Circle', icon: Circle },
+  { tool: 'arrow', label: 'Arrow', icon: ArrowUpRight },
   { tool: 'triangle', label: 'Triangle', icon: Triangle },
 ]
 
@@ -63,9 +67,9 @@ export function initialCanvas(): CanvasHistory {
       if (Array.isArray(parsed)) return { entries: [[], parsed], index: 1 }
     }
   } catch {
-    /* Fall back to default sample stroke. */
+    /* Fall back to empty transparent canvas. */
   }
-  return { entries: [[], [rainbowSample()]], index: 1 }
+  return { entries: [[]], index: 0 }
 }
 
 export function saveDrawingToStorage(strokes: Stroke[], notify: (message: string) => void) {
@@ -82,11 +86,13 @@ export function useDrawingCanvas({
   history,
   setHistory,
   notify,
+  videoRef,
 }: {
   preferences: Preferences
   history: CanvasHistory
   setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
   notify: (message: string) => void
+  videoRef?: React.RefObject<HTMLVideoElement | null>
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const committed = useRef<CommittedInk | null>(null)
@@ -170,8 +176,13 @@ export function useDrawingCanvas({
   const begin = useCallback(
     (point: Point, source: StrokeSource) => {
       if (stroke.current) return
-      const { tool, color, width } = callbacks.current.preferences
-      stroke.current = { tool, color, width, points: [point] }
+      const { tool, color, width, eraserWidth } = callbacks.current.preferences
+      stroke.current = {
+        tool,
+        color,
+        width: tool === 'eraser' ? eraserWidth : width,
+        points: [point],
+      }
       strokeSource.current = source
       setActive(true)
       schedulePaint()
@@ -239,7 +250,11 @@ export function useDrawingCanvas({
         move(point)
         end()
       }
-      if (type === 'cancel') end(true)
+      if (type === 'cancel') {
+        const current = stroke.current
+        const keep = current && !shapes.includes(current.tool) && current.points.length >= 6
+        end(!keep)
+      }
     }
     canvas?.addEventListener('airdrag', handle)
     return () => canvas?.removeEventListener('airdrag', handle)
@@ -254,6 +269,17 @@ export function useDrawingCanvas({
     end(true)
     setHistory((previous) => ({ ...previous, index: Math.min(previous.entries.length - 1, previous.index + 1) }))
   }, [end, setHistory])
+
+  const stampText = useCallback(
+    (text: string, point: Point = { x: 0.5, y: 0.36 }) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const { color, width } = callbacks.current.preferences
+      push((items) => [...items, { tool: 'pen', color, width, points: [point], text: trimmed }])
+      notify('Text placed on AR canvas.')
+    },
+    [notify, push],
+  )
 
   const exportPng = useCallback(() => {
     const canvas = canvasRef.current
@@ -273,6 +299,49 @@ export function useDrawingCanvas({
       notify('Transparent PNG exported.')
     }, 'image/png')
   }, [notify, redraw])
+
+  const exportSnapshot = useCallback(
+    (options: { mirror: boolean; fit: 'cover' | 'contain' }) => {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      redraw()
+      const snapshot = document.createElement('canvas')
+      snapshot.width = canvas.width
+      snapshot.height = canvas.height
+      const ctx = snapshot.getContext('2d')
+      if (!ctx) return
+      ctx.fillStyle = '#050a1c'
+      ctx.fillRect(0, 0, snapshot.width, snapshot.height)
+      const video = videoRef?.current
+      if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        const box = videoFrameBox(snapshot.width, snapshot.height, video.videoWidth / video.videoHeight, options.fit)
+        ctx.save()
+        if (options.mirror) {
+          ctx.translate(snapshot.width, 0)
+          ctx.scale(-1, 1)
+          ctx.drawImage(video, snapshot.width - box.left - box.width, box.top, box.width, box.height)
+        } else {
+          ctx.drawImage(video, box.left, box.top, box.width, box.height)
+        }
+        ctx.restore()
+      }
+      ctx.drawImage(canvas, 0, 0, snapshot.width, snapshot.height)
+      snapshot.toBlob((blob) => {
+        if (!blob) {
+          notify('Snapshot capture failed.')
+          return
+        }
+        const url = URL.createObjectURL(blob),
+          link = document.createElement('a')
+        link.href = url
+        link.download = 'airscribe-snapshot.png'
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+        notify('AR camera snapshot saved.')
+      }, 'image/png')
+    },
+    [notify, redraw, videoRef],
+  )
 
   const save = useCallback(() => {
     saveDrawingToStorage(callbacks.current.history.entries[callbacks.current.history.index], notify)
@@ -359,6 +428,8 @@ export function useDrawingCanvas({
     undo,
     redo,
     exportPng,
+    exportSnapshot,
+    stampText,
     save,
     clear: () => {
       end(true)
@@ -562,6 +633,13 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
 }
 
 export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'preferences' | 'setPreferences'>) {
+  const isEraser = preferences.tool === 'eraser'
+  const currentWidth = isEraser ? preferences.eraserWidth : preferences.width
+  const maxWidth = isEraser ? 48 : 28
+  const minWidth = isEraser ? 2 : 1
+  const setThickness = (value: number) =>
+    setPreferences(isEraser ? { eraserWidth: value } : { width: value })
+
   return (
     <section className="panel brush-panel" aria-labelledby="brush-title">
       <div className="panel-heading">
@@ -574,8 +652,8 @@ export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'pref
       </div>
       <div className="brush-body">
         <div className="brush-label">
-          <label htmlFor="brush-thickness">Brush Thickness</label>
-          <span>{preferences.width} px</span>
+          <label htmlFor="brush-thickness">{isEraser ? 'Eraser Thickness' : 'Brush Thickness'}</label>
+          <span>{currentWidth} px</span>
         </div>
         <div className="brush-size">
           <button
@@ -583,26 +661,26 @@ export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'pref
             className="icon-button tool-button"
             title="Thinner brush"
             aria-label="Thinner brush"
-            disabled={preferences.width <= 1}
-            onClick={() => setPreferences({ width: preferences.width - 1 })}
+            disabled={currentWidth <= minWidth}
+            onClick={() => setThickness(currentWidth - 1)}
           >
             <Minus />
           </button>
           <input
             id="brush-thickness"
             type="range"
-            min="1"
-            max="28"
-            value={preferences.width}
-            onChange={(event) => setPreferences({ width: +event.target.value })}
+            min={minWidth}
+            max={maxWidth}
+            value={currentWidth}
+            onChange={(event) => setThickness(+event.target.value)}
           />
           <button
             type="button"
             className="icon-button tool-button"
             title="Thicker brush"
             aria-label="Thicker brush"
-            disabled={preferences.width >= 28}
-            onClick={() => setPreferences({ width: preferences.width + 1 })}
+            disabled={currentWidth >= maxWidth}
+            onClick={() => setThickness(currentWidth + 1)}
           >
             <Plus />
           </button>
@@ -621,6 +699,14 @@ export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'pref
               onClick={() => setPreferences({ color })}
             />
           ))}
+          <label className="custom-color-swatch" title="Custom color" aria-label="Custom color">
+            <input
+              type="color"
+              value={preferences.color}
+              aria-label="Custom pen color picker"
+              onChange={(event) => setPreferences({ color: event.target.value })}
+            />
+          </label>
         </div>
       </div>
     </section>

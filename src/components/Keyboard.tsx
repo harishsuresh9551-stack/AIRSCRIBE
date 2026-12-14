@@ -12,6 +12,7 @@ import {
   MessageSquareText,
   Sparkles,
   Trash2,
+  Type,
 } from 'lucide-react'
 import type { Preferences } from '../core/preferences'
 import { correctClosingWord, replaceSelection, stepCaret, suggestions } from '../core/typing'
@@ -28,6 +29,8 @@ interface Props {
   notify: (message: string) => void
   confirm: (title: string, action: () => void) => void
   variant?: 'panel' | 'floating'
+  onPlaceText?: (text: string) => void
+  placingText?: boolean
 }
 
 export function KeyboardPanel({
@@ -39,6 +42,8 @@ export function KeyboardPanel({
   notify,
   confirm,
   variant = 'panel',
+  onPlaceText,
+  placingText = false,
 }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const cursor = useRef({ start: text.length, end: text.length })
@@ -221,6 +226,19 @@ export function KeyboardPanel({
           </button>
         </div>
         <div className="flex items-center gap-2">
+          {onPlaceText && (
+            <button
+              className={`subtle-button typing-chip ${placingText ? 'chip-placing' : ''}`}
+              type="button"
+              disabled={!text.trim()}
+              title="Click or pinch anywhere on the AR canvas to position typed text"
+              aria-pressed={placingText}
+              onClick={() => onPlaceText(text)}
+            >
+              <Type />
+              <span>{placingText ? 'Tap Canvas…' : 'Place on AR'}</span>
+            </button>
+          )}
           <button
             className="icon-button"
             type="button"

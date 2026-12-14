@@ -46,16 +46,15 @@ import {
   modes,
   readPreferences,
   savePreferences,
-  type Mode,
   type Preferences,
 } from './core/preferences'
 import { useTracking } from './core/useTracking'
 import type { HandResult, TrackingFrame } from './core/vision'
 
 const navigation = [
-  { id: 'home', label: 'Home', icon: HomeIcon },
-  { id: 'dashboard', label: 'Dashboard', icon: ChartNoAxesColumnIncreasing },
   { id: 'ar', label: 'AR View', icon: Sparkles },
+  { id: 'dashboard', label: 'Dashboard', icon: ChartNoAxesColumnIncreasing },
+  { id: 'home', label: 'Home', icon: HomeIcon },
   { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
   { id: 'presets', label: 'Presets', icon: Layers },
   { id: 'about', label: 'About', icon: Info },
@@ -98,7 +97,7 @@ const poseNames: Record<Pose, string> = {
   neutral: 'Other pose',
 }
 
-const readPage = (): Page => navigation.find(({ id }) => location.hash === `#${id}`)?.id ?? 'dashboard'
+const readPage = (): Page => navigation.find(({ id }) => location.hash === `#${id}`)?.id ?? 'ar'
 
 function viewport(point: Point) {
   return { x: point.x * (window.innerWidth - 1), y: point.y * (window.innerHeight - 1) }
@@ -234,7 +233,15 @@ export default function App() {
     }
     if (action.type === 'mode') {
       if (!state.current.overlay) {
-        const mode = modes[(modes.indexOf(state.current.preferences.mode) + 1) % modes.length]
+        const setting = state.current.preferences.twoFingerAction
+        if (setting === 'off') return
+        const current = state.current.preferences.mode
+        const mode =
+          setting === 'cycle-all'
+            ? modes[(modes.indexOf(current) + 1) % modes.length]
+            : current === 'drawing'
+              ? 'typing'
+              : 'drawing'
         update({ mode })
         notify(`${mode[0].toUpperCase()}${mode.slice(1)} mode`)
       }
@@ -242,6 +249,24 @@ export default function App() {
     }
     if (action.type === 'swipe') {
       if (state.current.overlay) return
+      const swipeMode = state.current.preferences.swipeAction
+      if (swipeMode === 'off') return
+      if (swipeMode === 'undo-redo' && state.current.preferences.mode === 'drawing') {
+        if (action.direction === 'left') {
+          setHistory((previous) => {
+            if (previous.index === 0) return previous
+            notify('Undo')
+            return { ...previous, index: previous.index - 1 }
+          })
+        } else if (action.direction === 'right') {
+          setHistory((previous) => {
+            if (previous.index >= previous.entries.length - 1) return previous
+            notify('Redo')
+            return { ...previous, index: previous.index + 1 }
+          })
+        }
+        return
+      }
       if (action.direction === 'up' || action.direction === 'down')
         window.scrollBy({ top: action.direction === 'up' ? 390 : -390, behavior: 'smooth' })
       else {
@@ -255,7 +280,9 @@ export default function App() {
     if (!target) return
     const { x, y } = viewport(action.point)
     if (action.type === 'click') {
-      if (target.matches('textarea, input')) target.focus({ preventScroll: true })
+      if (target.dataset.placing === 'true') {
+        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+      } else if (target.matches('textarea, input')) target.focus({ preventScroll: true })
       else if (!target.matches(':disabled') && target.getClientRects().length) target.click()
     } else if (action.target.kind === 'canvas') {
       target.dispatchEvent(new CustomEvent('airdrag', { detail: { type: action.type, x, y } }))
@@ -294,7 +321,7 @@ export default function App() {
       }
     }
     const controlZone = top?.closest(
-      '.ar-toolbar, .ar-palette, .ar-mode-pills, .brushes, .swatches, .drawing-actions, .mode-switch, .capabilities',
+      '.ar-toolbar, .ar-palette, .ar-mode-pills, .ar-size-presets, .brushes, .swatches, .drawing-actions, .mode-switch, .capabilities',
     )
     if (controlZone && !candidate) {
       let nearest = 10
@@ -315,7 +342,9 @@ export default function App() {
       candidate.dataset.gesture === 'key'
         ? 'key'
         : candidate.dataset.gesture === 'canvas'
-          ? 'canvas'
+          ? candidate.dataset.placing === 'true'
+            ? 'button'
+            : 'canvas'
           : candidate.matches('input[type="range"]')
             ? 'range'
             : 'button'
@@ -403,6 +432,8 @@ export default function App() {
         ...opts,
         aspect: frame.aspect,
         allowClear: (state.current.page === 'dashboard' || state.current.page === 'ar') && !state.current.overlay,
+        twoFingerEnabled: opts.twoFingerAction !== 'off',
+        swipeEnabled: opts.swipeAction !== 'off',
         arFrame:
           state.current.page === 'ar'
             ? {
@@ -566,7 +597,7 @@ export default function App() {
     update({ cameraId: id })
     if (camera.status === 'live' || camera.status === 'starting') void camera.start(id)
   }
-  const switchMode = (mode: Mode) => {
+  const switchMode = (mode: Preferences['mode']) => {
     if (mode === preferences.mode) return
     clearGesture()
     update({ mode })
@@ -611,7 +642,7 @@ export default function App() {
   const testCorrect = trials.filter((pose, index) => pose === gestureTrials[index]).length
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${preferences.theme === 'light' ? 'hud-light' : ''} ${preferences.accessibility ? 'a11y-mode' : ''}`}>
       <aside className={`sidebar ${navOpen ? 'sidebar-open' : ''}`} aria-label="Main navigation">
         <button
           type="button"
@@ -791,6 +822,7 @@ export default function App() {
               cameraState={camera.status}
               cameraError={camera.error}
               stats={camera.stats}
+              wpm={wpm}
               devices={camera.devices}
               cameraId={preferences.cameraId}
               onCamera={onCamera}
@@ -808,7 +840,10 @@ export default function App() {
               isFullscreen={full}
               onToggleFullscreen={() => void fullScreen()}
               onCalibrate={() => show('calibrate')}
-              onExit={() => navigate('dashboard')}
+              onOpenTutorial={() => show('help')}
+              onOpenAccuracyTest={() => show('test')}
+              onOpenDashboard={() => navigate('dashboard')}
+              onResetDefaults={() => confirm('Reset all preferences?', () => update(defaults))}
               notify={notify}
               confirm={confirm}
             />
@@ -851,7 +886,7 @@ export default function App() {
         </Dialog>
       )}
       {overlay?.kind === 'help' && (
-        <Dialog key="help" title="Gesture Guide" close={closeOverlay}>
+        <Dialog key="help" title="Gesture Guide &amp; Tutorial" close={closeOverlay}>
           <div className="guide-dialog">
             {gestureGuide.map(({ title, subtitle, icon: Icon, color }) => (
               <div
@@ -869,9 +904,10 @@ export default function App() {
             ))}
           </div>
           <p>
-            Hold your index still over a target until the cursor ring fills. Touch your thumb to your index, then
-            release. After an open-palm pause, point again to resume. In Control mode, swipe left or right to
-            change pages, or up or down to scroll.
+            <strong>Quick start:</strong> Point with your index finger until the glowing cursor ring fills, then pinch
+            thumb and index together to select or hold-and-drag to draw. Hold an open palm and release to pause or
+            resume. Hold two fingers to switch between Drawing and Typing modes, or swipe left/right in Drawing mode to
+            undo/redo.
           </p>
           <div className="dialog-actions">
             <button type="button" className="primary-button" onClick={closeOverlay}>

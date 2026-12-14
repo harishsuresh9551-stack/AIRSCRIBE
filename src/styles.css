@@ -148,6 +148,18 @@ input[type=range] { accent-color: #a38bf8; cursor: ew-resize; }
 .manual-options-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .manual-options-row .segmented { margin-top: 0; }
 
+.a11y-mode button, .a11y-mode .ar-tool-btn, .a11y-mode .ar-action-btn { min-height: 40px; }
+.a11y-mode .ar-swatch { width: 40px; height: 40px; }
+.a11y-mode .key { font-size: clamp(15px, 1.5vw, 24px) !important; }
+.a11y-mode :focus-visible { outline: 3px solid #6bf4ff !important; outline-offset: 3px !important; }
+
+.hud-light .dialog { background: linear-gradient(151deg, rgba(242, 247, 255, 0.94), rgba(226, 236, 255, 0.92)); color: #0b1633; border-color: #6788e6; }
+.hud-light .dialog-heading h2, .hud-light .gesture-row strong { color: #09132e; }
+.hud-light .dialog p, .hud-light .gesture-row small, .hud-light .live-calibration-meta, .hud-light .manual-slider, .hud-light .manual-live-stats { color: #2b3f6b; }
+.hud-light .capture-card, .hud-light .live-calibration-meta { background: rgba(214, 228, 252, 0.72); border-color: #82a4e8; }
+.hud-light .subtle-button, .hud-light .icon-button, .hud-light .segmented button { background: rgba(222, 234, 255, 0.85); color: #0e1d44; border-color: #6b88cf; }
+.hud-light .subtle-button:hover:not(:disabled), .hud-light .icon-button:hover:not(:disabled) { background: rgba(196, 219, 255, 0.95); color: #040d26; border-color: #207ce8; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
