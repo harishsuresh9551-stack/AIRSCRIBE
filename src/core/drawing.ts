@@ -1,9 +1,16 @@
 import type { Point } from './gestures'
 import type { Tool } from './preferences'
 
-export type Stroke = { tool: Tool; color: string; width: number; points: Point[]; neon?: boolean }
-export const shapes: Tool[] = ['line', 'rectangle', 'ellipse', 'triangle']
-const widthMultipliers: Partial<Record<Tool, number>> = { pencil: 0.55, marker: 2.2, highlighter: 3.3, eraser: 3 }
+export type Stroke = {
+  tool: Tool
+  color: string
+  width: number
+  points: Point[]
+  neon?: boolean
+  text?: string
+}
+export const shapes: Tool[] = ['line', 'rectangle', 'ellipse', 'triangle', 'arrow']
+const widthMultipliers: Partial<Record<Tool, number>> = { pencil: 0.55, marker: 2.2, highlighter: 3.3, eraser: 1 }
 
 export function rainbowSample(): Stroke {
   const curves = [
@@ -118,6 +125,63 @@ function paintFreehand(context: CanvasRenderingContext2D, stroke: Stroke, width:
   if (!rainbow) context.stroke()
 }
 
+function paintNeonBrush(context: CanvasRenderingContext2D, stroke: Stroke, width: number, height: number) {
+  const { points, color } = stroke
+  const first = points[0]
+  if (!first) return
+  const path = new Path2D()
+  path.moveTo(first.x * width, first.y * height)
+  if (points.length === 1) {
+    path.arc(first.x * width, first.y * height, Math.max(1, stroke.width * 0.4), 0, Math.PI * 2)
+  } else {
+    let from = { x: first.x * width, y: first.y * height }
+    for (let index = 1; index < points.length; index++) {
+      const point = points[index]
+      const next = points[index + 1] ?? point
+      const to = { x: ((point.x + next.x) * width) / 2, y: ((point.y + next.y) * height) / 2 }
+      path.quadraticCurveTo(point.x * width, point.y * height, to.x, to.y)
+      from = to
+    }
+    void from
+  }
+  const base = Math.max(2, stroke.width)
+  for (const layer of [
+    { scale: 2.6, alpha: 0.22, strokeColor: color },
+    { scale: 1.5, alpha: 0.48, strokeColor: color },
+    { scale: 0.72, alpha: 0.96, strokeColor: '#f6fbff' },
+  ]) {
+    context.lineWidth = base * layer.scale
+    context.globalAlpha = layer.alpha
+    context.strokeStyle = layer.strokeColor
+    context.stroke(path)
+  }
+}
+
+function paintTextStamp(context: CanvasRenderingContext2D, stroke: Stroke, width: number, height: number) {
+  const first = stroke.points[0]
+  if (!first || !stroke.text) return
+  const x = first.x * width
+  const y = first.y * height
+  const fontSize = Math.max(18, Math.min(72, stroke.width * 3.4))
+  context.font = `700 ${fontSize}px 'Segoe UI', Inter, system-ui, sans-serif`
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  const lines = stroke.text.split('\n')
+  const lineHeight = fontSize * 1.25
+  const top = y - ((lines.length - 1) * lineHeight) / 2
+  lines.forEach((line, index) => {
+    const py = top + index * lineHeight
+    context.lineWidth = Math.max(4, fontSize * 0.14)
+    context.strokeStyle = 'rgba(4, 10, 28, 0.72)'
+    context.strokeText(line, x, py)
+    context.shadowColor = stroke.color
+    context.shadowBlur = 14
+    context.fillStyle = stroke.color
+    context.fillText(line, x, py)
+    context.shadowBlur = 0
+  })
+}
+
 export function paint(context: CanvasRenderingContext2D, stroke: Stroke, width: number, height: number) {
   const { tool, points, color } = stroke
   const first = points[0]
@@ -127,6 +191,16 @@ export function paint(context: CanvasRenderingContext2D, stroke: Stroke, width: 
   context.lineJoin = 'round'
   if (stroke.neon) {
     paintNeon(context, stroke, width, height)
+    context.restore()
+    return
+  }
+  if (stroke.text) {
+    paintTextStamp(context, stroke, width, height)
+    context.restore()
+    return
+  }
+  if (tool === 'neon') {
+    paintNeonBrush(context, stroke, width, height)
     context.restore()
     return
   }
@@ -162,6 +236,15 @@ export function paint(context: CanvasRenderingContext2D, stroke: Stroke, width: 
     context.lineTo(endX, endY)
     context.lineTo(x, endY)
     context.closePath()
+  } else if (tool === 'arrow') {
+    const angle = Math.atan2(endY - y, endX - x)
+    const head = Math.max(12, stroke.width * 2.8)
+    context.moveTo(x, y)
+    context.lineTo(endX, endY)
+    context.moveTo(endX, endY)
+    context.lineTo(endX - head * Math.cos(angle - Math.PI / 6), endY - head * Math.sin(angle - Math.PI / 6))
+    context.moveTo(endX, endY)
+    context.lineTo(endX - head * Math.cos(angle + Math.PI / 6), endY - head * Math.sin(angle + Math.PI / 6))
   } else {
     context.moveTo(x, y)
     context.lineTo(endX, endY)

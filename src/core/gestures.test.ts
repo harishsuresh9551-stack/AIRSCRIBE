@@ -303,4 +303,19 @@ describe('gesture state transitions', () => {
       expect.objectContaining({ type: 'click', target: key }),
     ])
   })
+  it('pauses and resumes via open palm hold-and-release and supports horizontal swipe in drawing mode', () => {
+    const { run, settle } = runner(() => key, { mode: 'drawing' })
+    settle()
+    run(170, landmarks({ pose: 'palm' }))
+    expect(run(370, landmarks({ pose: 'palm' })).paused).toBe(true)
+    expect(run(410, landmarks({ pose: 'neutral' as never })).paused).toBe(true)
+    run(450, landmarks({ pose: 'palm' }))
+    expect(run(660, landmarks({ pose: 'palm' })).paused).toBe(true)
+    expect(run(700, landmarks({ pose: 'neutral' as never })).paused).toBe(false)
+
+    run(1100, landmarks({ x: 0.8 }))
+    run(1150, landmarks({ x: 0.55 }))
+    const swiped = run(1210, landmarks({ x: 0.25 }))
+    expect(swiped.actions).toEqual([expect.objectContaining({ type: 'swipe', direction: 'left' })])
+  })
 })

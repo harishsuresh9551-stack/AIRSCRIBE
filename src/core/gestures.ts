@@ -28,6 +28,11 @@ export interface GestureOptions {
   aspect?: number
   allowClear?: boolean
   mirror?: boolean
+  accessibility?: boolean
+  palmPauseEnabled?: boolean
+  twoFingerEnabled?: boolean
+  swipeEnabled?: boolean
+  fistClearEnabled?: boolean
   arFrame?: ArFrameOptions
 }
 
@@ -135,6 +140,8 @@ export class GestureEngine {
   private poseFired = false
   private fistArmed = false
   private paused = false
+  private palmToggleArmed = true
+  private palmResumeArmed = false
   private swipeStart: { point: Point; at: number } | null = null
   private lastSwipe = -Infinity
   private lastFrame = -Infinity
@@ -151,6 +158,8 @@ export class GestureEngine {
     this.poseFired = false
     this.fistArmed = false
     this.paused = false
+    this.palmToggleArmed = true
+    this.palmResumeArmed = false
     this.swipeStart = null
     this.lastFrame = -Infinity
     this.filter.reset()
@@ -192,8 +201,11 @@ export class GestureEngine {
         y: clamp((index.y - opts.bounds.top) / Math.max(0.05, opts.bounds.bottom - opts.bounds.top)),
       }
     }
-    const filtered = this.filter.update(raw, time, opts.sensitivity)
-    const radius = this.press?.drag ? 0.001 : 0.002 + (100 - opts.sensitivity) * 0.000035
+    const effectiveSensitivity = opts.accessibility ? Math.min(opts.sensitivity, 34) : opts.sensitivity
+    const effectiveHoverDelay = opts.accessibility ? Math.max(opts.hoverDelay, 135) : opts.hoverDelay
+    const filtered = this.filter.update(raw, time, effectiveSensitivity)
+    const baseRadius = this.press?.drag ? 0.001 : 0.002 + (100 - effectiveSensitivity) * 0.000035
+    const radius = baseRadius * (opts.accessibility ? 1.5 : 1)
     const point = this.cursor
       ? blend(this.cursor, filtered, Math.max(0, 1 - radius / Math.max(distance(this.cursor, filtered), radius)))
       : filtered
@@ -203,7 +215,7 @@ export class GestureEngine {
     const releaseThreshold = opts.pinchRelease ?? opts.pinch + 0.13
     this.pinching = ratio < (wasPinching || this.press?.confirmed ? releaseThreshold : opts.pinch)
     if (!this.pinching) this.needsRelease = false
-    const canClear = opts.mode === 'drawing' && opts.allowClear === true
+    const canClear = opts.mode === 'drawing' && opts.allowClear === true && opts.fistClearEnabled !== false
     const pose = handPose(hand, this.pinching, canClear && !this.press)
     if (pose !== this.pose) {
       this.pose = pose
@@ -211,13 +223,24 @@ export class GestureEngine {
       this.poseFired = false
     }
 
-    if (pose === 'palm') {
+    if (pose === 'palm' && opts.palmPauseEnabled !== false) {
       if (this.press?.confirmed && this.press.drag)
         actions.push({ type: 'cancel', target: this.press.target, point: this.press.drag.point })
       this.press = null
       this.hovering = null
       this.fistArmed = false
-      if (time - this.poseAt >= 180) this.paused = true
+      if (!this.paused && this.palmToggleArmed && time - this.poseAt >= 180) {
+        this.paused = true
+        this.palmToggleArmed = false
+      } else if (this.paused && this.palmToggleArmed && time - this.poseAt >= 180) {
+        this.palmResumeArmed = true
+      }
+    } else {
+      this.palmToggleArmed = true
+      if (this.palmResumeArmed) {
+        this.paused = false
+        this.palmResumeArmed = false
+      }
     }
     if (this.paused && pose === 'point' && time - this.poseAt > 150) this.paused = false
 
@@ -230,14 +253,20 @@ export class GestureEngine {
       actions.push({ type: 'request-clear' })
     }
 
-    if (pose === 'two' && !this.paused && !this.poseFired && time - this.poseAt >= 500) {
+    if (
+      pose === 'two' &&
+      opts.twoFingerEnabled !== false &&
+      !this.paused &&
+      !this.poseFired &&
+      time - this.poseAt >= 500
+    ) {
       this.poseFired = true
       this.hovering = null
       actions.push({ type: 'mode' })
     }
 
     const over = !this.paused && pose === 'point' && !this.press ? hitTest(point) : null
-    const stable = Boolean(this.hovering && time - this.hovering.at >= opts.hoverDelay)
+    const stable = Boolean(this.hovering && time - this.hovering.at >= effectiveHoverDelay)
 
     if (
       this.pinching &&
@@ -318,12 +347,17 @@ export class GestureEngine {
       }
     } else if (!this.pinching) this.hovering = null
 
-    if (opts.mode === 'control' && pose === 'point' && !this.press && !this.paused && time - this.lastSwipe > 700) {
+    const swipeAllowed =
+      opts.swipeEnabled !== false &&
+      (opts.mode === 'control' || (opts.mode === 'drawing' && time - this.lastAction > 320))
+    if (swipeAllowed && pose === 'point' && !this.press && !this.paused && time - this.lastSwipe > 700) {
       if (!this.swipeStart || time - this.swipeStart.at > 260) this.swipeStart = { point, at: time }
       const dx = point.x - this.swipeStart.point.x,
         dy = point.y - this.swipeStart.point.y
-      if (Math.max(Math.abs(dx), Math.abs(dy)) > 0.34) {
-        const direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
+      const horizontal = Math.abs(dx) > Math.abs(dy) * 1.4 && Math.abs(dx) > 0.34
+      const vertical = opts.mode === 'control' && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 0.34
+      if (horizontal || vertical) {
+        const direction = horizontal ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
         actions.push({ type: 'swipe', direction, point })
         this.lastSwipe = time
         this.swipeStart = null
@@ -336,7 +370,7 @@ export class GestureEngine {
       this.press && !this.press.cancelled
         ? 1
         : this.hovering && !this.pinching
-          ? clamp((time - this.hovering.at) / opts.hoverDelay)
+          ? clamp((time - this.hovering.at) / effectiveHoverDelay)
           : fistProgress
     const cursorVisible = this.paused || pose === 'point' || pose === 'pinch' || pose === 'fist'
     return { actions, point: cursorVisible ? point : null, target, pose, progress, paused: this.paused }

@@ -4,14 +4,19 @@ export type Tool =
   | 'pencil'
   | 'marker'
   | 'highlighter'
+  | 'neon'
   | 'eraser'
   | 'rainbow'
   | 'line'
   | 'rectangle'
   | 'ellipse'
   | 'triangle'
+  | 'arrow'
 export type Bounds = { left: number; right: number; top: number; bottom: number }
 export type AccuracySummary = { correct: number; total: number; rate: number; testedAt: number }
+export type HudTheme = 'dark' | 'light'
+export type TwoFingerAction = 'toggle-draw-type' | 'cycle-all' | 'off'
+export type SwipeAction = 'undo-redo' | 'navigate' | 'off'
 
 export interface Preferences {
   mode: Mode
@@ -26,6 +31,15 @@ export interface Preferences {
   mirror: boolean
   arDirectMapping: boolean
   arFit: 'cover' | 'contain'
+  theme: HudTheme
+  toolbarOpacity: number
+  keyboardScale: number
+  keyboardOpacity: number
+  accessibility: boolean
+  twoFingerAction: TwoFingerAction
+  swipeAction: SwipeAction
+  palmPauseEnabled: boolean
+  fistClearEnabled: boolean
   cameraId: string
   bounds: Bounds
   pinch: number
@@ -33,13 +47,14 @@ export interface Preferences {
   tool: Tool
   color: string
   width: number
+  eraserWidth: number
   lastAccuracy: AccuracySummary | null
 }
 
 export const modes: Mode[] = ['typing', 'drawing', 'control']
 export const defaultBounds: Bounds = { left: 0.18, right: 0.82, top: 0.13, bottom: 0.86 }
 export const defaults: Preferences = {
-  mode: 'typing',
+  mode: 'drawing',
   hand: 'Any',
   sensitivity: 55,
   debounce: 170,
@@ -51,13 +66,23 @@ export const defaults: Preferences = {
   mirror: true,
   arDirectMapping: true,
   arFit: 'cover',
+  theme: 'dark',
+  toolbarOpacity: 0.62,
+  keyboardScale: 100,
+  keyboardOpacity: 0.66,
+  accessibility: false,
+  twoFingerAction: 'toggle-draw-type',
+  swipeAction: 'undo-redo',
+  palmPauseEnabled: true,
+  fistClearEnabled: true,
   cameraId: '',
   bounds: defaultBounds,
   pinch: 0.31,
   pinchRelease: null,
   tool: 'pen',
-  color: '#ffed1a',
+  color: '#28e2fc',
   width: 6,
+  eraserWidth: 16,
   lastAccuracy: null,
 }
 
@@ -108,6 +133,10 @@ export function readPreferences(): Preferences {
       merged.pinchRelease === null || merged.pinchRelease === undefined
         ? null
         : clamp(Number(merged.pinchRelease), merged.pinch + 0.04, 0.78, merged.pinch + 0.13)
+    merged.toolbarOpacity = clamp(Number(merged.toolbarOpacity), 0.2, 0.95, defaults.toolbarOpacity)
+    merged.keyboardOpacity = clamp(Number(merged.keyboardOpacity), 0.2, 0.95, defaults.keyboardOpacity)
+    merged.keyboardScale = clamp(Number(merged.keyboardScale), 75, 115, defaults.keyboardScale)
+    merged.eraserWidth = clamp(Number(merged.eraserWidth), 2, 48, defaults.eraserWidth)
     return merged
   } catch {
     return { ...defaults }
