@@ -11,10 +11,12 @@ import {
   Menu,
   Minimize,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
+import { ARWorkspace } from './components/ARWorkspace'
 import { BrushSettings, DrawingPanel, initialCanvas } from './components/Drawing'
 import { KeyboardPanel } from './components/Keyboard'
 import { About, appModes, Home, Presets, Settings } from './components/Pages'
@@ -53,6 +55,7 @@ import type { HandResult, TrackingFrame } from './core/vision'
 const navigation = [
   { id: 'home', label: 'Home', icon: HomeIcon },
   { id: 'dashboard', label: 'Dashboard', icon: ChartNoAxesColumnIncreasing },
+  { id: 'ar', label: 'AR View', icon: Sparkles },
   { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
   { id: 'presets', label: 'Presets', icon: Layers },
   { id: 'about', label: 'About', icon: Info },
@@ -145,16 +148,23 @@ export default function App() {
   const [toast, setToast] = useState('')
   const [wpm, setWpm] = useState<number | null>(null)
   const [captureBusy, setCaptureBusy] = useState(false)
+  const [autoRunTest, setAutoRunTest] = useState(false)
+  const [calibrationTab, setCalibrationTab] = useState<'auto' | 'manual'>('auto')
   const [calibration, setCalibration] = useState<CalibrationProgress | null>(null)
+  const [liveSample, setLiveSample] = useState<{ x: number; y: number; ratio: number; pose: Pose; hand: string } | null>(null)
   const [trials, setTrials] = useState<(Pose | 'missing')[]>([])
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   const cursor = useRef<HTMLDivElement>(null)
   const skeleton = useRef<HTMLCanvasElement>(null)
+  const arSkeleton = useRef<HTMLCanvasElement>(null)
   const latestSkeleton = useRef<{ hands: Landmark[][]; aspect: number } | null>(null)
   const capture = useRef<Capture | null>(null)
   const autoCalibration = useRef<HandCalibration | null>(null)
   const lastCalibrationProgress = useRef<CalibrationProgress | null>(null)
+  const lastLiveSampleAt = useRef(0)
+  const autoTestTimer = useRef(0)
+  const savedAccuracyKey = useRef('')
   const toastTimer = useRef(0)
   const typing = useRef<{ time: number; chars: number }[]>([])
   const engine = useRef(new GestureEngine())
@@ -202,10 +212,23 @@ export default function App() {
     if (action.type === 'request-clear') {
       if (
         !state.current.overlay &&
-        state.current.page === 'dashboard' &&
+        (state.current.page === 'dashboard' || state.current.page === 'ar') &&
         state.current.preferences.mode === 'drawing'
       ) {
-        document.querySelector<HTMLButtonElement>('#clear-canvas:not(:disabled)')?.click()
+        if (state.current.page === 'dashboard') {
+          document.querySelector<HTMLButtonElement>('#clear-canvas:not(:disabled)')?.click()
+        } else {
+          setHistory((current) => {
+            if (!current.entries[current.index].length) return current
+            confirm('Clear the canvas?', () =>
+              setHistory((previous) => {
+                const entries = [...previous.entries.slice(Math.max(0, previous.index - 59), previous.index + 1), []]
+                return { entries, index: entries.length - 1 }
+              }),
+            )
+            return current
+          })
+        }
       }
       return
     }
@@ -257,8 +280,8 @@ export default function App() {
     let candidate = top?.closest<HTMLElement>(selector)
     const keyboard = top?.closest('.keys')
     if (keyboard && state.current.preferences.mode === 'typing' && !candidate) {
-      let nearest = 9
-      for (const key of keyboard.querySelectorAll<HTMLElement>('button')) {
+      let nearest = 11
+      for (const key of keyboard.querySelectorAll<HTMLElement>('button:not(:disabled)')) {
         const rect = key.getBoundingClientRect()
         const distance = Math.hypot(
           Math.max(rect.left - x, 0, x - rect.right),
@@ -267,6 +290,23 @@ export default function App() {
         if (distance < nearest) {
           nearest = distance
           candidate = key
+        }
+      }
+    }
+    const controlZone = top?.closest(
+      '.ar-toolbar, .ar-palette, .ar-mode-pills, .brushes, .swatches, .drawing-actions, .mode-switch, .capabilities',
+    )
+    if (controlZone && !candidate) {
+      let nearest = 10
+      for (const control of controlZone.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')) {
+        const rect = control.getBoundingClientRect()
+        const distance = Math.hypot(
+          Math.max(rect.left - x, 0, x - rect.right),
+          Math.max(rect.top - y, 0, y - rect.bottom),
+        )
+        if (distance < nearest) {
+          nearest = distance
+          candidate = control
         }
       }
     }
@@ -313,15 +353,30 @@ export default function App() {
     )
     priorHand.current = selected
     const hands = opts.skeleton ? frame.hands.map((hand) => hand.landmarks) : []
-    if (hands.length || latestSkeleton.current?.hands.length) paintHand(skeleton.current, hands, frame.aspect)
+    if (hands.length || latestSkeleton.current?.hands.length) {
+      paintHand(skeleton.current, hands, frame.aspect, { mirror: opts.mirror, fit: 'contain' })
+      paintHand(arSkeleton.current, hands, frame.aspect, { mirror: opts.mirror, fit: opts.arFit })
+    }
     latestSkeleton.current = { hands, aspect: frame.aspect }
     const now = performance.now()
     lastTrackingFrame.current = now
+    const hand = selected?.landmarks
+    const ratio = hand ? pinchRatio(hand, frame.aspect) : 0
+    const mappedX = hand ? (opts.mirror ? 1 - hand[8].x : hand[8].x) : 0
+    const mappedY = hand ? hand[8].y : 0
+
+    if (state.current.overlay?.kind === 'calibrate' && now - lastLiveSampleAt.current >= 55) {
+      lastLiveSampleAt.current = now
+      setLiveSample(
+        hand && selected
+          ? { x: mappedX, y: mappedY, ratio, pose: handPose(hand, ratio < opts.pinch), hand: selected.hand }
+          : null,
+      )
+    }
+
     if (autoCalibration.current) {
-      const hand = selected?.landmarks
-      const ratio = hand ? pinchRatio(hand, frame.aspect) : 0
       const result = autoCalibration.current.update(
-        hand && selected ? { x: 1 - hand[8].x, y: hand[8].y, ratio, pose: handPose(hand, false), hand: selected.hand } : null,
+        hand && selected ? { x: mappedX, y: mappedY, ratio, pose: handPose(hand, false), hand: selected.hand } : null,
         now,
       )
       if (result.settings) {
@@ -337,32 +392,50 @@ export default function App() {
     const sample = capture.current
     if (sample) {
       if (selected && now >= sample.sampleAfter) {
-        const hand = selected.landmarks
-        const ratio = pinchRatio(hand, frame.aspect)
-        sample.samples.push(handPose(hand, ratio < opts.pinch))
+        sample.samples.push(handPose(selected.landmarks, ratio < opts.pinch))
       }
       return selected
     }
     const result = engine.current.update(
       selected?.landmarks ?? null,
       now,
-      { ...opts, aspect: frame.aspect, allowClear: state.current.page === 'dashboard' && !state.current.overlay },
+      {
+        ...opts,
+        aspect: frame.aspect,
+        allowClear: (state.current.page === 'dashboard' || state.current.page === 'ar') && !state.current.overlay,
+        arFrame:
+          state.current.page === 'ar'
+            ? {
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight,
+                fit: opts.arFit,
+                direct: opts.arDirectMapping,
+              }
+            : undefined,
+      },
       hit,
     )
     if (pausedRef.current !== result.paused) {
       pausedRef.current = result.paused
       setPaused(result.paused)
     }
-    const node = state.current.overlay
-      ? document.querySelector<HTMLElement>('[data-modal-cursor]')
-      : cursor.current
+    const modalCursor = document.querySelector<HTMLElement>('[data-modal-cursor]')
+    const node = state.current.overlay ? modalCursor : cursor.current
+    if (state.current.overlay && cursor.current) cursor.current.hidden = true
+    if (!state.current.overlay && modalCursor) modalCursor.hidden = true
     const target = result.target ? elementFor(result.target) : null
     if (node) {
       const wasVisible = !node.hidden
       node.hidden = !result.point
       if (result.point) {
-        const key = result.target?.kind === 'key' && result.progress === 1 ? target?.getBoundingClientRect() : null
-        const point = key ? { x: key.left + key.width / 2, y: key.top + key.height / 2 } : viewport(result.point)
+        const snapRect =
+          result.progress === 1 &&
+          target &&
+          (result.target?.kind === 'key' ||
+            target.matches('.tool-button, .ar-tool-btn, .ar-swatch, .swatches button, .ar-action-btn'))
+            ? target.getBoundingClientRect()
+            : null
+        const point = snapRect ? { x: snapRect.left + snapRect.width / 2, y: snapRect.top + snapRect.height / 2 } : viewport(result.point)
         if (!result.paused || !wasVisible) node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
         node.style.setProperty('--progress', `${Math.round(result.progress * 100)}%`)
         node.dataset.pose = result.paused ? 'paused' : result.pose
@@ -384,10 +457,13 @@ export default function App() {
     setPaused(false)
     priorHand.current = undefined
     latestSkeleton.current = null
-    paintHand(skeleton.current, [], 1)
+    setLiveSample(null)
+    paintHand(skeleton.current, [], 1, { mirror: state.current.preferences.mirror, fit: 'contain' })
+    paintHand(arSkeleton.current, [], 1, { mirror: state.current.preferences.mirror, fit: state.current.preferences.arFit })
   }
   const camera = useTracking(processFrame, resetTracking)
-  useSkeleton(camera.status, skeleton, latestSkeleton)
+  useSkeleton(camera.status, skeleton, latestSkeleton, { mirror: preferences.mirror, fit: 'contain' })
+  useSkeleton(camera.status, arSkeleton, latestSkeleton, { mirror: preferences.mirror, fit: preferences.arFit })
 
   useEffect(() => {
     savePreferences(preferences)
@@ -422,13 +498,38 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility)
       window.clearInterval(interval)
       window.clearTimeout(toastTimer.current)
+      window.clearTimeout(autoTestTimer.current)
       if (capture.current) window.clearTimeout(capture.current.timer)
     }
   }, [])
 
   useEffect(() => {
     clearGesture()
-  }, [page, preferences.hand, overlay?.kind])
+  }, [page, preferences.hand, preferences.mirror, overlay?.kind])
+
+  useEffect(() => {
+    if (trials.length !== gestureTrials.length) return
+    setAutoRunTest(false)
+    const correct = trials.filter((pose, index) => pose === gestureTrials[index]).length
+    const key = trials.join(',')
+    if (savedAccuracyKey.current === key) return
+    savedAccuracyKey.current = key
+    update({
+      lastAccuracy: {
+        correct,
+        total: trials.length,
+        rate: Math.round((100 * correct) / trials.length),
+        testedAt: Date.now(),
+      },
+    })
+  }, [trials, update])
+
+  useEffect(() => {
+    if (!autoRunTest || overlay?.kind !== 'test' || camera.status !== 'live') return
+    if (captureBusy || trials.length >= gestureTrials.length) return
+    autoTestTimer.current = window.setTimeout(() => runTrial(), trials.length === 0 ? 350 : 900)
+    return () => window.clearTimeout(autoTestTimer.current)
+  }, [autoRunTest, overlay?.kind, camera.status, captureBusy, trials.length])
 
   const fullScreen = async () => {
     try {
@@ -440,14 +541,22 @@ export default function App() {
   }
 
   const closeOverlay = () => {
+    window.clearTimeout(autoTestTimer.current)
+    setAutoRunTest(false)
     if (capture.current) window.clearTimeout(capture.current.timer)
     capture.current = null
     setCaptureBusy(false)
     stopCalibration()
+    setLiveSample(null)
     setOverlay(null)
   }
   const show = (kind: 'help' | 'calibrate' | 'test', gesture?: string) => {
-    if (kind === 'test') setTrials([])
+    if (kind === 'test') {
+      savedAccuracyKey.current = ''
+      setAutoRunTest(false)
+      setTrials([])
+    }
+    if (kind === 'calibrate') setCalibrationTab('auto')
     if (kind === 'help') setOverlay({ kind, gesture })
     else setOverlay({ kind })
   }
@@ -562,6 +671,15 @@ export default function App() {
             </span>
             <span className="header-divider" />
             <button
+              className="subtle-button ar-header-launch"
+              type="button"
+              title="Open Transparent AR Webcam Workspace"
+              onClick={() => navigate(page === 'ar' ? 'dashboard' : 'ar')}
+            >
+              <Sparkles />
+              <span>{page === 'ar' ? 'Dashboard' : 'AR Workspace'}</span>
+            </button>
+            <button
               className="icon-button"
               type="button"
               title={preferences.sounds ? 'Mute keyboard sounds' : 'Enable keyboard sounds'}
@@ -604,10 +722,13 @@ export default function App() {
                 cameraId={preferences.cameraId}
                 devices={camera.devices}
                 stats={camera.stats}
+                mirror={preferences.mirror}
+                strokes={history.entries[history.index]}
                 start={() => void camera.start(preferences.cameraId)}
                 stop={camera.stop}
                 onCamera={onCamera}
                 onCalibration={() => show('calibrate')}
+                onOpenAr={() => navigate('ar')}
               />
               <KeyboardPanel
                 preferences={preferences}
@@ -625,6 +746,7 @@ export default function App() {
                 setHistory={setHistory}
                 notify={notify}
                 confirm={confirm}
+                onOpenAr={() => navigate('ar')}
               />
               <div className="status-column">
                 <section className="panel modes-panel" aria-labelledby="modes-title">
@@ -652,12 +774,48 @@ export default function App() {
                   </div>
                 </section>
                 <GestureLibrary onHelp={(gesture) => show('help', gesture)} />
-                <SystemPanel stats={camera.stats} wpm={wpm} onTest={() => show('test')} />
+                <SystemPanel
+                  stats={camera.stats}
+                  wpm={wpm}
+                  accuracy={preferences.lastAccuracy}
+                  onTest={() => show('test')}
+                />
                 <BrushSettings preferences={preferences} setPreferences={update} />
               </div>
             </div>
           </div>
-          {page === 'home' && <Home open={() => navigate('dashboard')} help={() => show('help')} />}
+          {page === 'ar' && (
+            <ARWorkspace
+              videoRef={camera.overlayVideoRef}
+              skeletonRef={arSkeleton}
+              cameraState={camera.status}
+              cameraError={camera.error}
+              stats={camera.stats}
+              devices={camera.devices}
+              cameraId={preferences.cameraId}
+              onCamera={onCamera}
+              startCamera={() => void camera.start(preferences.cameraId)}
+              stopCamera={camera.stop}
+              watchPreferredVideo={camera.watchPreferredVideo}
+              preferences={preferences}
+              setPreferences={update}
+              history={history}
+              setHistory={setHistory}
+              text={text}
+              setText={setText}
+              onTyped={(chars) => typing.current.push({ chars, time: performance.now() })}
+              paused={paused}
+              isFullscreen={full}
+              onToggleFullscreen={() => void fullScreen()}
+              onCalibrate={() => show('calibrate')}
+              onExit={() => navigate('dashboard')}
+              notify={notify}
+              confirm={confirm}
+            />
+          )}
+          {page === 'home' && (
+            <Home open={() => navigate('dashboard')} openAr={() => navigate('ar')} help={() => show('help')} />
+          )}
           {page === 'settings' && (
             <Settings
               preferences={preferences}
@@ -724,39 +882,290 @@ export default function App() {
       )}
       {overlay?.kind === 'calibrate' && (
         <Dialog key="calibrate" title="Calibrate Tracking" close={closeOverlay}>
-          <p>Use the same hand for all three poses. Hold each pose steady until AIRSCRIBE advances.</p>
-          <div className="capture-card">
-            <Crosshair />
-            <div className="calibration-progress">
-              <strong aria-live="polite">{calibration ? calibrationPrompts[calibration.step] : 'Automatic reach and pinch calibration'}</strong>
-              {calibration
-                ? <progress aria-label="Current pose progress" value={calibration.progress} max={100} />
-                : <span>Position yourself comfortably in view of the camera.</span>}
-            </div>
-          </div>
-          {camera.status !== 'live' && <p>Start the camera on the dashboard to calibrate.</p>}
-          <div className="dialog-actions">
+          <div className="calibration-tabs" role="tablist" aria-label="Calibration mode">
             <button
               type="button"
-              className="subtle-button"
+              role="tab"
+              aria-selected={calibrationTab === 'auto'}
+              className={calibrationTab === 'auto' ? 'tab-active' : ''}
+              onClick={() => setCalibrationTab('auto')}
+            >
+              Auto Calibration
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={calibrationTab === 'manual'}
+              className={calibrationTab === 'manual' ? 'tab-active' : ''}
               disabled={Boolean(calibration)}
-              onClick={() => {
-                update({ bounds: defaultBounds, pinch: defaults.pinch, pinchRelease: defaults.pinchRelease })
-                closeOverlay()
-                notify('Calibration reset.')
-              }}
+              onClick={() => setCalibrationTab('manual')}
             >
-              Reset Calibration
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              disabled={camera.status !== 'live'}
-              onClick={calibration ? stopCalibration : startCalibration}
-            >
-              {calibration ? 'Cancel Calibration' : 'Start Auto Calibration'}
+              Manual Calibration
             </button>
           </div>
+
+          {calibrationTab === 'auto' ? (
+            <>
+              <p>Use the same hand for all three poses. Hold each pose steady until AIRSCRIBE advances.</p>
+              <div className="capture-card">
+                <Crosshair />
+                <div className="calibration-progress">
+                  <strong aria-live="polite">
+                    {calibration ? calibrationPrompts[calibration.step] : 'Automatic reach and pinch calibration'}
+                  </strong>
+                  {calibration ? (
+                    <progress aria-label="Current pose progress" value={calibration.progress} max={100} />
+                  ) : (
+                    <span>Position yourself comfortably in view of the camera.</span>
+                  )}
+                </div>
+              </div>
+              {liveSample && (
+                <div className="live-calibration-meta">
+                  <span>Hand: <strong>{liveSample.hand}</strong></span>
+                  <span>Pose: <strong>{poseNames[liveSample.pose]}</strong></span>
+                  <span>Pinch ratio: <strong>{liveSample.ratio.toFixed(2)}</strong></span>
+                </div>
+              )}
+              {camera.status !== 'live' && <p>Start the camera on the dashboard to calibrate.</p>}
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  className="subtle-button"
+                  disabled={Boolean(calibration)}
+                  onClick={() => {
+                    update({ bounds: defaultBounds, pinch: defaults.pinch, pinchRelease: defaults.pinchRelease })
+                    closeOverlay()
+                    notify('Calibration reset.')
+                  }}
+                >
+                  Reset Calibration
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={camera.status !== 'live'}
+                  onClick={calibration ? stopCalibration : startCalibration}
+                >
+                  {calibration ? 'Cancel Calibration' : 'Start Auto Calibration'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="manual-calibration">
+              <div className="calibration-preview-row">
+                <div className="reach-preview" aria-label="Active reach area preview">
+                  <div
+                    className="reach-box"
+                    style={{
+                      left: `${preferences.bounds.left * 100}%`,
+                      top: `${preferences.bounds.top * 100}%`,
+                      width: `${(preferences.bounds.right - preferences.bounds.left) * 100}%`,
+                      height: `${(preferences.bounds.bottom - preferences.bounds.top) * 100}%`,
+                    }}
+                  />
+                  {liveSample && (
+                    <span
+                      className="reach-dot"
+                      style={{ left: `${liveSample.x * 100}%`, top: `${liveSample.y * 100}%` }}
+                    />
+                  )}
+                </div>
+                <div className="manual-live-stats">
+                  <div>
+                    <span>Live Pinch Ratio</span>
+                    <strong>{liveSample ? liveSample.ratio.toFixed(2) : '—'}</strong>
+                  </div>
+                  <div>
+                    <span>Hand / Pose</span>
+                    <strong>{liveSample ? `${liveSample.hand} · ${poseNames[liveSample.pose]}` : 'No hand'}</strong>
+                  </div>
+                  <div className="manual-capture-btns">
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      disabled={!liveSample}
+                      onClick={() => {
+                        if (!liveSample) return
+                        const press = Math.min(0.45, Math.max(0.12, Number((liveSample.ratio + 0.06).toFixed(2))))
+                        const release = Math.max(
+                          press + 0.08,
+                          preferences.pinchRelease ?? defaults.pinch + 0.13,
+                        )
+                        update({ pinch: press, pinchRelease: Number(Math.min(0.68, release).toFixed(2)) })
+                        notify(`Pinch trigger set to ${press.toFixed(2)}.`)
+                      }}
+                    >
+                      Set Pinch
+                    </button>
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      disabled={!liveSample}
+                      onClick={() => {
+                        if (!liveSample) return
+                        const release = Math.min(
+                          0.68,
+                          Math.max(preferences.pinch + 0.06, Number((liveSample.ratio * 0.72).toFixed(2))),
+                        )
+                        update({ pinchRelease: release })
+                        notify(`Pinch release set to ${release.toFixed(2)}.`)
+                      }}
+                    >
+                      Set Open
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="manual-sliders">
+                <label className="manual-slider">
+                  <span>Pinch trigger ({preferences.pinch.toFixed(2)})</span>
+                  <input
+                    type="range"
+                    min="0.14"
+                    max="0.45"
+                    step="0.01"
+                    value={preferences.pinch}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      const currentRelease = preferences.pinchRelease ?? next + 0.13
+                      update({
+                        pinch: next,
+                        pinchRelease: Number(Math.max(next + 0.05, currentRelease).toFixed(2)),
+                      })
+                    }}
+                  />
+                </label>
+                <label className="manual-slider">
+                  <span>Pinch release ({(preferences.pinchRelease ?? preferences.pinch + 0.13).toFixed(2)})</span>
+                  <input
+                    type="range"
+                    min="0.20"
+                    max="0.68"
+                    step="0.01"
+                    value={preferences.pinchRelease ?? Number((preferences.pinch + 0.13).toFixed(2))}
+                    onChange={(event) => {
+                      const next = Math.max(preferences.pinch + 0.04, Number(event.target.value))
+                      update({ pinchRelease: Number(next.toFixed(2)) })
+                    }}
+                  />
+                </label>
+                <label className="manual-slider">
+                  <span>Left reach ({Math.round(preferences.bounds.left * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="0.45"
+                    step="0.01"
+                    value={preferences.bounds.left}
+                    onChange={(event) =>
+                      update({
+                        bounds: {
+                          ...preferences.bounds,
+                          left: Math.min(preferences.bounds.right - 0.16, Number(event.target.value)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="manual-slider">
+                  <span>Right reach ({Math.round(preferences.bounds.right * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0.55"
+                    max="1"
+                    step="0.01"
+                    value={preferences.bounds.right}
+                    onChange={(event) =>
+                      update({
+                        bounds: {
+                          ...preferences.bounds,
+                          right: Math.max(preferences.bounds.left + 0.16, Number(event.target.value)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="manual-slider">
+                  <span>Top reach ({Math.round(preferences.bounds.top * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="0.45"
+                    step="0.01"
+                    value={preferences.bounds.top}
+                    onChange={(event) =>
+                      update({
+                        bounds: {
+                          ...preferences.bounds,
+                          top: Math.min(preferences.bounds.bottom - 0.16, Number(event.target.value)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="manual-slider">
+                  <span>Bottom reach ({Math.round(preferences.bounds.bottom * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0.55"
+                    max="1"
+                    step="0.01"
+                    value={preferences.bounds.bottom}
+                    onChange={(event) =>
+                      update({
+                        bounds: {
+                          ...preferences.bounds,
+                          bottom: Math.max(preferences.bounds.top + 0.16, Number(event.target.value)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="manual-options-row">
+                <div className="segmented" aria-label="Dominant hand">
+                  {(['Any', 'Left', 'Right'] as const).map((hand) => (
+                    <button
+                      type="button"
+                      key={hand}
+                      className={preferences.hand === hand ? 'selected' : ''}
+                      aria-pressed={preferences.hand === hand}
+                      onClick={() => update({ hand })}
+                    >
+                      {hand} Hand
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className={`subtle-button ${preferences.mirror ? 'selected' : ''}`}
+                  aria-pressed={preferences.mirror}
+                  onClick={() => update({ mirror: !preferences.mirror })}
+                >
+                  Mirror: {preferences.mirror ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  className="subtle-button"
+                  onClick={() => {
+                    update({ bounds: defaultBounds, pinch: defaults.pinch, pinchRelease: defaults.pinchRelease })
+                    notify('Calibration reset.')
+                  }}
+                >
+                  Reset Calibration
+                </button>
+                <button type="button" className="primary-button" onClick={closeOverlay}>
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
         </Dialog>
       )}
       {overlay?.kind === 'test' && (
@@ -775,9 +1184,11 @@ export default function App() {
                 <span aria-live="polite">
                   {captureBusy
                     ? 'Capturing… hold the requested pose'
-                    : trials.length
-                      ? `Previous detection: ${trials.at(-1) === 'missing' ? 'No hand detected' : poseNames[trials.at(-1) as Pose]}`
-                      : 'Start a trial, then make the pose.'}
+                    : autoRunTest
+                      ? `Preparing next trial: ${poseNames[gestureTrials[trials.length]]}…`
+                      : trials.length
+                        ? `Previous detection: ${trials.at(-1) === 'missing' ? 'No hand detected' : poseNames[trials.at(-1) as Pose]}`
+                        : 'Start a trial or Auto-Run all 15 poses hands-free.'}
                 </span>
               </div>
             </div>
@@ -806,16 +1217,34 @@ export default function App() {
               Close
             </button>
             {trials.length < gestureTrials.length ? (
+              <>
+                <button
+                  type="button"
+                  className="subtle-button"
+                  disabled={camera.status !== 'live'}
+                  onClick={() => setAutoRunTest(!autoRunTest)}
+                >
+                  {autoRunTest ? 'Pause Auto-Run' : 'Auto-Run All'}
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={captureBusy || autoRunTest || camera.status !== 'live'}
+                  onClick={runTrial}
+                >
+                  Start Trial
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 className="primary-button"
-                disabled={captureBusy || camera.status !== 'live'}
-                onClick={runTrial}
+                onClick={() => {
+                  savedAccuracyKey.current = ''
+                  setAutoRunTest(false)
+                  setTrials([])
+                }}
               >
-                Start Trial
-              </button>
-            ) : (
-              <button type="button" className="primary-button" onClick={() => setTrials([])}>
                 Run Again
               </button>
             )}

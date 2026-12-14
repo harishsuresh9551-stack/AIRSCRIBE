@@ -34,7 +34,7 @@ export const appModes = [
   },
 ] as const
 
-export function Home({ open, help }: { open: () => void; help: () => void }) {
+export function Home({ open, openAr, help }: { open: () => void; openAr: () => void; help: () => void }) {
   return (
     <div className="subpage">
       <section className="panel page-hero">
@@ -50,6 +50,9 @@ export function Home({ open, help }: { open: () => void; help: () => void }) {
         <div className="action-row">
           <button type="button" className="primary-button" onClick={open}>
             Open Dashboard <ArrowRight />
+          </button>
+          <button type="button" className="subtle-button" onClick={openAr}>
+            <Sparkles /> Launch Transparent AR
           </button>
           <button type="button" className="subtle-button" onClick={help}>
             Learn the Gestures
@@ -112,6 +115,8 @@ export function Settings({
     { key: 'sounds', label: 'Keyboard sounds' },
     { key: 'autocorrect', label: 'Autocorrect common typos' },
     { key: 'skeleton', label: 'Neon skeleton overlay' },
+    { key: 'mirror', label: 'Mirror webcam feed' },
+    { key: 'arDirectMapping', label: '1:1 AR fingertip lock' },
   ] as const
   return (
     <div className="subpage">

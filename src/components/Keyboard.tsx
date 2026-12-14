@@ -27,9 +27,19 @@ interface Props {
   onTyped: (amount: number) => void
   notify: (message: string) => void
   confirm: (title: string, action: () => void) => void
+  variant?: 'panel' | 'floating'
 }
 
-export function KeyboardPanel({ preferences, setPreferences, text, setText, onTyped, notify, confirm }: Props) {
+export function KeyboardPanel({
+  preferences,
+  setPreferences,
+  text,
+  setText,
+  onTyped,
+  notify,
+  confirm,
+  variant = 'panel',
+}: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const cursor = useRef({ start: text.length, end: text.length })
   const audio = useRef<AudioContext | null>(null)
@@ -40,6 +50,13 @@ export function KeyboardPanel({ preferences, setPreferences, text, setText, onTy
   const [pressed, setPressed] = useState('')
   const pressedTimer = useRef<number | undefined>(undefined)
   const [suggestionCaret, setSuggestionCaret] = useState(text.length)
+
+  useEffect(() => {
+    const clampedStart = Math.min(cursor.current.start, text.length)
+    const clampedEnd = Math.min(cursor.current.end, text.length)
+    cursor.current = { start: clampedStart, end: clampedEnd }
+    setSuggestionCaret((previous) => Math.min(previous, text.length))
+  }, [text])
 
   useEffect(
     () => () => {
@@ -156,15 +173,19 @@ export function KeyboardPanel({ preferences, setPreferences, text, setText, onTy
   )
 
   const suggestionList = suggestions(text.slice(0, suggestionCaret))
+  const headingId = variant === 'floating' ? 'ar-keyboard-title' : 'keyboard-title'
   return (
-    <section className="panel keyboard-panel" aria-labelledby="keyboard-title">
+    <section
+      className={`panel keyboard-panel ${variant === 'floating' ? 'ar-keyboard-panel' : ''}`}
+      aria-labelledby={headingId}
+    >
       <div className="panel-heading">
         <div className="panel-title">
           <span className="panel-icon violet">
             <KeyboardIcon />
           </span>
           <div>
-            <h2 id="keyboard-title">Virtual Keyboard</h2>
+            <h2 id={headingId}>Virtual Keyboard</h2>
             <span className="panel-subtitle">(Gesture Typing)</span>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ChartNoAxesColumnIncreasing,
   ArrowLeftRight,
@@ -7,11 +7,13 @@ import {
   CircleHelp,
   Cpu,
   Crosshair,
+  Eye,
   Fingerprint,
   Gauge,
   Hand,
   HandFist,
   Keyboard,
+  Layers,
   MousePointer2,
   Move,
   ScanLine,
@@ -19,8 +21,10 @@ import {
   Video,
   Zap,
 } from 'lucide-react'
+import { paint, type Stroke } from '../core/drawing'
+import { videoFrameBox, type Landmark } from '../core/gestures'
+import type { AccuracySummary } from '../core/preferences'
 import type { CameraState, TrackingStats } from '../core/useTracking'
-import type { Landmark } from '../core/gestures'
 
 const connections = [
   [0, 1],
@@ -45,7 +49,12 @@ const connections = [
   [18, 19],
   [19, 20],
 ]
-export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][], aspect: number) {
+export function paintHand(
+  canvas: HTMLCanvasElement | null,
+  hands: Landmark[][],
+  aspect: number,
+  options: { mirror?: boolean; fit?: 'cover' | 'contain' } = {},
+) {
   if (!canvas) return
   const context = canvas.getContext('2d')
   const width = canvas.clientWidth,
@@ -58,14 +67,13 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
   }
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
   context.clearRect(0, 0, width, height)
-  const w = Math.min(width, height * aspect)
-  const h = Math.min(height, width / aspect)
-  const left = (width - w) / 2,
-    top = (height - h) / 2
+  const box = videoFrameBox(width, height, aspect, options.fit ?? 'contain')
+  const mirror = options.mirror !== false
   for (const hand of hands) {
     if (hand.length < 21) continue
-    const xy = (index: number) => [left + (1 - hand[index].x) * w, top + hand[index].y * h] as const
-    const gradient = context.createLinearGradient(left + w, top, left, top + h)
+    const xy = (index: number) =>
+      [box.left + (mirror ? 1 - hand[index].x : hand[index].x) * box.width, box.top + hand[index].y * box.height] as const
+    const gradient = context.createLinearGradient(box.left + box.width, box.top, box.left, box.top + box.height)
     gradient.addColorStop(0, '#76faff')
     gradient.addColorStop(0.45, '#03eaff')
     gradient.addColorStop(1, '#c077ff')
@@ -83,15 +91,18 @@ export function paintHand(canvas: HTMLCanvasElement | null, hands: Landmark[][],
       context.moveTo(...xy(from))
       context.lineTo(...xy(to))
     }
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    context.strokeStyle = '#16d8fa38'
+    context.lineWidth = 6
+    context.stroke()
     context.strokeStyle = gradient
     context.lineWidth = 2.1
-    context.shadowColor = '#16d8fa'
-    context.shadowBlur = 11
     context.stroke()
     for (let index = 0; index < 21; index++) {
       const [x, y] = xy(index)
       context.beginPath()
-      context.arc(x, y, [4, 8, 12, 16, 20].includes(index) ? 3.4 : 2.55, 0, Math.PI * 2)
+      context.arc(x, y, [4, 8, 12, 16, 20].includes(index) ? 3.5 : 2.55, 0, Math.PI * 2)
       context.fillStyle = '#effdff'
       context.fill()
       context.strokeStyle = index < 9 ? '#55e5ff' : '#02dfff'
@@ -106,18 +117,21 @@ export function useSkeleton(
   status: CameraState,
   canvas: React.RefObject<HTMLCanvasElement | null>,
   latest: React.RefObject<{ hands: Landmark[][]; aspect: number } | null>,
+  options: { mirror?: boolean; fit?: 'cover' | 'contain' } = {},
 ) {
+  const mirror = options.mirror !== false
+  const fit = options.fit ?? 'contain'
   useEffect(() => {
     const draw = () => {
       if ((status === 'live' || status === 'starting') && latest.current) {
-        paintHand(canvas.current, latest.current.hands, latest.current.aspect)
-      } else paintHand(canvas.current, [], 1)
+        paintHand(canvas.current, latest.current.hands, latest.current.aspect, { mirror, fit })
+      } else paintHand(canvas.current, [], 1, { mirror, fit })
     }
     const observer = new ResizeObserver(draw)
     if (canvas.current) observer.observe(canvas.current)
     draw()
     return () => observer.disconnect()
-  }, [canvas, latest, status])
+  }, [canvas, latest, status, mirror, fit])
 }
 
 interface CameraProps {
@@ -128,10 +142,13 @@ interface CameraProps {
   cameraId: string
   devices: MediaDeviceInfo[]
   stats: TrackingStats
+  mirror?: boolean
+  strokes?: Stroke[]
   start: () => void
   stop: () => void
   onCamera: (id: string) => void
   onCalibration: () => void
+  onOpenAr?: () => void
 }
 
 export function CameraPanel({
@@ -142,14 +159,62 @@ export function CameraPanel({
   cameraId,
   devices,
   stats,
+  mirror = true,
+  strokes = [],
   start,
   stop,
   onCamera,
   onCalibration,
+  onOpenAr,
 }: CameraProps) {
   const [menu, setMenu] = useState(false)
+  const [showInkPreview, setShowInkPreview] = useState(true)
+  const menuWrapRef = useRef<HTMLDivElement>(null)
+  const inkPreviewRef = useRef<HTMLCanvasElement>(null)
   const active = state === 'live' || state === 'starting'
   const chosen = devices.find((device) => device.deviceId === cameraId)
+
+  useEffect(() => {
+    if (!menu) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuWrapRef.current?.contains(event.target as Node)) setMenu(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menu])
+
+  useEffect(() => {
+    const canvas = inkPreviewRef.current
+    if (!canvas) return
+    const render = () => {
+      const context = canvas.getContext('2d')
+      const width = canvas.clientWidth,
+        height = canvas.clientHeight
+      if (!context || !width || !height) return
+      const scale = Math.min(window.devicePixelRatio || 1, 2)
+      if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
+        canvas.width = Math.round(width * scale)
+        canvas.height = Math.round(height * scale)
+      }
+      context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
+      context.clearRect(0, 0, width, height)
+      if (active && showInkPreview) {
+        for (const item of strokes) paint(context, item, width, height)
+      }
+    }
+    const observer = new ResizeObserver(render)
+    observer.observe(canvas)
+    render()
+    return () => observer.disconnect()
+  }, [active, showInkPreview, strokes])
+
   return (
     <section className="panel tracking-panel" aria-labelledby="tracking-title">
       <div className="panel-heading">
@@ -162,10 +227,23 @@ export function CameraPanel({
             <span className="panel-subtitle">(Hand Tracking)</span>
           </div>
         </div>
-        <span className={`tag ${state === 'live' ? 'online' : ''}`}>
-          <i />
-          {state === 'live' ? 'LIVE' : state === 'starting' ? 'LOADING' : 'STANDBY'}
-        </span>
+        <div className="camera-heading-actions">
+          {active && (
+            <button
+              type="button"
+              className={`subtle-button camera-chip-btn ${showInkPreview ? 'chip-active' : ''}`}
+              title="Toggle live drawing preview over webcam"
+              aria-pressed={showInkPreview}
+              onClick={() => setShowInkPreview(!showInkPreview)}
+            >
+              <Eye /> AR Ink
+            </button>
+          )}
+          <span className={`tag ${state === 'live' ? 'online' : ''}`}>
+            <i />
+            {state === 'live' ? 'LIVE' : state === 'starting' ? 'LOADING' : state === 'error' ? 'ERROR' : 'STANDBY'}
+          </span>
+        </div>
       </div>
       <div className={`camera-view ${active ? 'camera-active' : ''}`}>
         {!active && (
@@ -175,7 +253,15 @@ export function CameraPanel({
             alt="Standby portrait"
           />
         )}
-        <video ref={videoRef} autoPlay playsInline muted aria-label="Mirrored camera feed" />
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={mirror ? '' : 'unmirrored'}
+          aria-label="Mirrored camera feed"
+        />
+        <canvas ref={inkPreviewRef} className="camera-ink-preview" aria-hidden="true" />
         <canvas ref={skeletonRef} aria-hidden="true" />
         <span className="board-corner top-left" />
         <span className="board-corner top-right" />
@@ -213,7 +299,7 @@ export function CameraPanel({
         </p>
       )}
       <div className="camera-controls">
-        <div className="camera-options">
+        <div className="camera-options" ref={menuWrapRef}>
           <button className="camera-select" type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <Video />
             <span>{chosen?.label || (chosen ? `Camera ${devices.indexOf(chosen) + 1}` : 'Default camera')}</span>
@@ -255,6 +341,17 @@ export function CameraPanel({
           {active ? <Square /> : <Camera />}
           {active ? 'Stop Camera' : 'Start Camera'}
         </button>
+        {onOpenAr && (
+          <button
+            type="button"
+            className="icon-button"
+            title="Open AR Workspace"
+            aria-label="Open AR Workspace"
+            onClick={onOpenAr}
+          >
+            <Layers />
+          </button>
+        )}
         <button
           type="button"
           className="icon-button calibrate-button"
@@ -336,10 +433,12 @@ export function GestureLibrary({ onHelp }: { onHelp: (gesture?: string) => void 
 export function SystemPanel({
   stats,
   wpm,
+  accuracy,
   onTest,
 }: {
   stats: TrackingStats
   wpm: number | null
+  accuracy: AccuracySummary | null
   onTest: () => void
 }) {
   const metrics = [
@@ -405,12 +504,13 @@ export function SystemPanel({
         ))}
       </div>
       <div className="system-actions">
-        <div className="engine-status">
+        <div className="engine-status" title={accuracy ? `Measured pose test: ${accuracy.correct}/${accuracy.total} (${accuracy.rate}%)` : 'Run the 15-pose test to measure real gesture accuracy'}>
           <Cpu />
           <span>{stats.engine ?? 'Engine idle'}</span>
+          {accuracy && <span className="accuracy-badge">· {accuracy.rate}% ({accuracy.correct}/{accuracy.total})</span>}
         </div>
         <button type="button" className="subtle-button test-button" onClick={onTest}>
-          <Crosshair /> Accuracy Test
+          <Crosshair /> {accuracy ? 'Retest' : 'Accuracy Test'}
         </button>
       </div>
     </section>

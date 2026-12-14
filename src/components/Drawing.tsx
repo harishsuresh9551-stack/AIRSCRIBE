@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Circle,
   Download,
   Eraser,
   Highlighter,
+  Layers,
   Minus,
   Paintbrush,
   PenLine,
@@ -11,6 +12,7 @@ import {
   Plus,
   Rainbow,
   Redo2,
+  Save,
   Slash,
   Square,
   Trash2,
@@ -22,7 +24,7 @@ import { paint, rainbowSample, shapes, type Stroke } from '../core/drawing'
 import type { Point } from '../core/gestures'
 import type { Preferences, Tool } from '../core/preferences'
 
-const colors = [
+export const colors = [
   ['Red', '#ff344f'],
   ['Orange', '#ffa41f'],
   ['Yellow', '#ffed1a'],
@@ -32,8 +34,8 @@ const colors = [
   ['Purple', '#a336ff'],
   ['Pink', '#f621d8'],
   ['White', '#f1f5ff'],
-]
-const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
+] as const
+export const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'pen', label: 'Pen', icon: PenLine },
   { tool: 'pencil', label: 'Pencil', icon: Pencil },
   { tool: 'marker', label: 'Marker', icon: Paintbrush },
@@ -41,7 +43,7 @@ const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'eraser', label: 'Eraser', icon: Eraser },
   { tool: 'rainbow', label: 'Rainbow pen', icon: Rainbow },
 ]
-const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
+export const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'line', label: 'Line', icon: Slash },
   { tool: 'rectangle', label: 'Rectangle', icon: Square },
   { tool: 'ellipse', label: 'Ellipse', icon: Circle },
@@ -51,20 +53,41 @@ const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
 export type CanvasHistory = { entries: Stroke[][]; index: number }
 type StrokeSource = 'pointer' | 'keyboard' | 'gesture'
 type CommittedInk = { canvas: HTMLCanvasElement; width: number; height: number; strokes: Stroke[] }
+const savedDrawingKey = 'airscribe.saved-drawing.v1'
+
 export function initialCanvas(): CanvasHistory {
+  try {
+    const raw = localStorage.getItem(savedDrawingKey)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Stroke[]
+      if (Array.isArray(parsed)) return { entries: [[], parsed], index: 1 }
+    }
+  } catch {
+    /* Fall back to default sample stroke. */
+  }
   return { entries: [[], [rainbowSample()]], index: 1 }
 }
 
-interface Props {
-  preferences: Preferences
-  setPreferences: (patch: Partial<Preferences>) => void
-  history: CanvasHistory
-  setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
-  confirm: (title: string, action: () => void) => void
-  notify: (message: string) => void
+export function saveDrawingToStorage(strokes: Stroke[], notify: (message: string) => void) {
+  try {
+    localStorage.setItem(savedDrawingKey, JSON.stringify(strokes))
+    notify('Drawing saved in browser storage.')
+  } catch {
+    notify('Could not save drawing locally.')
+  }
 }
 
-export function DrawingPanel({ preferences, setPreferences, history, setHistory, confirm, notify }: Props) {
+export function useDrawingCanvas({
+  preferences,
+  history,
+  setHistory,
+  notify,
+}: {
+  preferences: Preferences
+  history: CanvasHistory
+  setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
+  notify: (message: string) => void
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const committed = useRef<CommittedInk | null>(null)
   const pendingPaint = useRef(0)
@@ -74,7 +97,6 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
   const keyboardPoint = useRef<Point>({ x: 0.5, y: 0.5 })
   const keyboardCursor = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(false)
-  const [showShapes, setShowShapes] = useState(false)
   const callbacks = useRef({ preferences, history })
   callbacks.current = { preferences, history }
   const strokes = history.entries[history.index]
@@ -94,14 +116,18 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     return { canvas, context, width, height }
   }
 
-  const redraw = () => {
+  const redraw = useCallback(() => {
     const bounds = surface()
     if (!bounds) return
     const { canvas, context, width, height } = bounds
     const { history } = callbacks.current
     const strokes = history.entries[history.index]
     const cache = committed.current
-    const sameSize = cache?.width === width && cache.height === height && cache.canvas.width === canvas.width && cache.canvas.height === canvas.height
+    const sameSize =
+      cache?.width === width &&
+      cache.height === height &&
+      cache.canvas.width === canvas.width &&
+      cache.canvas.height === canvas.height
     const layer = cache?.canvas ?? document.createElement('canvas')
     if (!sameSize) {
       layer.width = canvas.width
@@ -111,7 +137,8 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       const layerContext = layer.getContext('2d')
       if (!layerContext) return
       layerContext.setTransform(layer.width / width, 0, 0, layer.height / height, 0, 0)
-      const appended = sameSize && cache.strokes.length < strokes.length && cache.strokes.every((item, index) => item === strokes[index])
+      const appended =
+        sameSize && cache.strokes.length < strokes.length && cache.strokes.every((item, index) => item === strokes[index])
       if (!appended) layerContext.clearRect(0, 0, width, height)
       const start = appended ? cache.strokes.length : 0
       for (let index = start; index < strokes.length; index++) paint(layerContext, strokes[index], width, height)
@@ -120,17 +147,17 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     context.clearRect(0, 0, width, height)
     context.drawImage(layer, 0, 0, width, height)
     if (stroke.current) paint(context, stroke.current, width, height)
-  }
+  }, [])
 
-  const schedulePaint = () => {
+  const schedulePaint = useCallback(() => {
     if (pendingPaint.current) return
     pendingPaint.current = requestAnimationFrame(() => {
       pendingPaint.current = 0
       redraw()
     })
-  }
+  }, [redraw])
 
-  useEffect(redraw, [strokes])
+  useEffect(redraw, [redraw, strokes])
   useEffect(() => {
     const observer = new ResizeObserver(redraw)
     if (canvasRef.current) observer.observe(canvasRef.current)
@@ -138,47 +165,62 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       observer.disconnect()
       cancelAnimationFrame(pendingPaint.current)
     }
-  }, [])
+  }, [redraw])
 
-  const begin = (point: Point, source: StrokeSource) => {
-    if (stroke.current) return
-    const { tool, color, width } = callbacks.current.preferences
-    stroke.current = { tool, color, width, points: [point] }
-    strokeSource.current = source
-    setActive(true)
-    schedulePaint()
-  }
+  const begin = useCallback(
+    (point: Point, source: StrokeSource) => {
+      if (stroke.current) return
+      const { tool, color, width } = callbacks.current.preferences
+      stroke.current = { tool, color, width, points: [point] }
+      strokeSource.current = source
+      setActive(true)
+      schedulePaint()
+    },
+    [schedulePaint],
+  )
 
-  const move = (point: Point) => {
-    const item = stroke.current
-    if (!item) return
-    const last = item.points.at(-1)!
-    if (Math.hypot(last.x - point.x, last.y - point.y) < 0.001) return
-    if (shapes.includes(item.tool)) item.points[1] = point
-    else item.points.push(point)
-    schedulePaint()
-  }
+  const move = useCallback(
+    (point: Point) => {
+      const item = stroke.current
+      if (!item) return
+      const last = item.points.at(-1)!
+      if (Math.hypot(last.x - point.x, last.y - point.y) < 0.001) return
+      if (shapes.includes(item.tool)) item.points[1] = point
+      else item.points.push(point)
+      schedulePaint()
+    },
+    [schedulePaint],
+  )
 
-  const push = (next: (items: Stroke[]) => Stroke[]) =>
-    setHistory((previous) => {
-      const items = next(previous.entries[previous.index])
-      const entries = [...previous.entries.slice(Math.max(0, previous.index - 59), previous.index + 1), items]
-      return { entries, index: entries.length - 1 }
-    })
+  const push = useCallback(
+    (next: (items: Stroke[]) => Stroke[]) =>
+      setHistory((previous) => {
+        const items = next(previous.entries[previous.index])
+        const entries = [...previous.entries.slice(Math.max(0, previous.index - 59), previous.index + 1), items]
+        return { entries, index: entries.length - 1 }
+      }),
+    [setHistory],
+  )
 
-  const end = (cancelled = false) => {
-    const item = stroke.current
-    if (!item) return
-    stroke.current = null
-    strokeSource.current = null
-    setActive(false)
-    if (cancelled || (shapes.includes(item.tool) && item.points.length < 2)) redraw()
-    else push((items) => [...items, item])
-  }
+  const end = useCallback(
+    (cancelled = false) => {
+      const item = stroke.current
+      if (!item) return
+      stroke.current = null
+      strokeSource.current = null
+      setActive(false)
+      if (cancelled || (shapes.includes(item.tool) && item.points.length < 2)) redraw()
+      else push((items) => [...items, item])
+    },
+    [push, redraw],
+  )
 
   const localPoint = (x: number, y: number, rect = canvasRef.current!.getBoundingClientRect()) => {
     const limit = (value: number) => Math.min(1, Math.max(0, value))
-    return { x: limit((x - rect.left) / rect.width), y: limit((y - rect.top) / rect.height) }
+    return {
+      x: limit((x - rect.left) / Math.max(1, rect.width)),
+      y: limit((y - rect.top) / Math.max(1, rect.height)),
+    }
   }
 
   useEffect(() => {
@@ -201,18 +243,19 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     }
     canvas?.addEventListener('airdrag', handle)
     return () => canvas?.removeEventListener('airdrag', handle)
-  }, [])
+  }, [begin, end, move])
 
-  const undo = () => {
+  const undo = useCallback(() => {
     end(true)
     setHistory((previous) => ({ ...previous, index: Math.max(0, previous.index - 1) }))
-  }
-  const redo = () => {
+  }, [end, setHistory])
+
+  const redo = useCallback(() => {
     end(true)
     setHistory((previous) => ({ ...previous, index: Math.min(previous.entries.length - 1, previous.index + 1) }))
-  }
+  }, [end, setHistory])
 
-  const exportPng = () => {
+  const exportPng = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     redraw()
@@ -227,9 +270,138 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       link.download = 'airscribe-drawing.png'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-      notify('Drawing exported as PNG.')
+      notify('Transparent PNG exported.')
     }, 'image/png')
+  }, [notify, redraw])
+
+  const save = useCallback(() => {
+    saveDrawingToStorage(callbacks.current.history.entries[callbacks.current.history.index], notify)
+  }, [notify])
+
+  const canvasProps = {
+    ref: canvasRef,
+    tabIndex: 0,
+    'aria-label': 'Drawing canvas. Use arrow keys to move and Space to start or finish a stroke. Escape cancels.',
+    'data-gesture': 'canvas',
+    onPointerDown: (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.button !== 0 || stroke.current) return
+      pointer.current = event.pointerId
+      event.currentTarget.setPointerCapture(event.pointerId)
+      begin(localPoint(event.clientX, event.clientY), 'pointer')
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (pointer.current !== event.pointerId) return
+      const samples = event.nativeEvent.getCoalescedEvents?.()
+      if (samples?.length) {
+        const rect = event.currentTarget.getBoundingClientRect()
+        for (const sample of samples) move(localPoint(sample.clientX, sample.clientY, rect))
+      } else move(localPoint(event.clientX, event.clientY))
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (pointer.current !== event.pointerId) return
+      move(localPoint(event.clientX, event.clientY))
+      pointer.current = null
+      end()
+    },
+    onLostPointerCapture: () => {
+      if (pointer.current !== null) {
+        pointer.current = null
+        end(true)
+      }
+    },
+    onPointerCancel: () => {
+      pointer.current = null
+      end(true)
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+      const point = keyboardPoint.current
+      const step = event.shiftKey ? 0.04 : 0.012
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+        return
+      }
+      if (event.key === 'Escape') {
+        end(true)
+        return
+      }
+      if (event.code === 'Space') {
+        event.preventDefault()
+        if (!event.repeat) {
+          if (strokeSource.current === 'keyboard') end()
+          else if (!stroke.current) begin({ ...point }, 'keyboard')
+        }
+        return
+      }
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+      event.preventDefault()
+      if (event.key === 'ArrowLeft') point.x = Math.max(0, point.x - step)
+      if (event.key === 'ArrowRight') point.x = Math.min(1, point.x + step)
+      if (event.key === 'ArrowUp') point.y = Math.max(0, point.y - step)
+      if (event.key === 'ArrowDown') point.y = Math.min(1, point.y + step)
+      if (keyboardCursor.current) {
+        keyboardCursor.current.style.left = `${point.x * 100}%`
+        keyboardCursor.current.style.top = `${point.y * 100}%`
+      }
+      if (strokeSource.current === 'keyboard') move({ ...point })
+    },
+    onBlur: () => {
+      if (strokeSource.current === 'keyboard') end()
+    },
   }
+
+  return {
+    active,
+    strokes,
+    canvasProps,
+    keyboardCursor,
+    undo,
+    redo,
+    exportPng,
+    save,
+    clear: () => {
+      end(true)
+      push(() => [])
+    },
+  }
+}
+
+interface Props {
+  preferences: Preferences
+  setPreferences: (patch: Partial<Preferences>) => void
+  history: CanvasHistory
+  setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
+  confirm: (title: string, action: () => void) => void
+  notify: (message: string) => void
+  onOpenAr?: () => void
+}
+
+export function DrawingPanel({ preferences, setPreferences, history, setHistory, confirm, notify, onOpenAr }: Props) {
+  const { active, strokes, canvasProps, keyboardCursor, undo, redo, exportPng, save, clear } = useDrawingCanvas({
+    preferences,
+    history,
+    setHistory,
+    notify,
+  })
+  const [showShapes, setShowShapes] = useState(false)
+  const shapesWrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!showShapes) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!shapesWrapRef.current?.contains(event.target as Node)) setShowShapes(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowShapes(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showShapes])
 
   return (
     <section className="panel drawing-panel" aria-labelledby="drawing-title">
@@ -243,14 +415,26 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             <span className="panel-subtitle">(Air Drawing)</span>
           </div>
         </div>
-        {preferences.mode === 'drawing' ? (
-          <span className="drawing-mode-tag">
-            <i />
-            Drawing Mode
-          </span>
-        ) : (
-          strokes.length === 1 && strokes[0].neon && <span className="drawing-mode-tag">Sample Stroke</span>
-        )}
+        <div className="drawing-heading-actions">
+          {onOpenAr && (
+            <button
+              type="button"
+              className="subtle-button ar-launch-chip"
+              title="Open fullscreen transparent AR webcam canvas"
+              onClick={onOpenAr}
+            >
+              <Layers /> AR Canvas
+            </button>
+          )}
+          {preferences.mode === 'drawing' ? (
+            <span className="drawing-mode-tag">
+              <i />
+              Drawing Mode
+            </span>
+          ) : (
+            strokes.length === 1 && strokes[0].neon && <span className="drawing-mode-tag">Sample Stroke</span>
+          )}
+        </div>
       </div>
       <div className="drawing-tools">
         <div className="brushes" aria-label="Drawing tools">
@@ -270,7 +454,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
               <Icon />
             </button>
           ))}
-          <div className="shapes-wrap">
+          <div className="shapes-wrap" ref={shapesWrapRef}>
             <button
               type="button"
               className={`icon-button tool-button ${shapes.includes(preferences.tool) || showShapes ? 'selected-tool' : ''}`}
@@ -287,7 +471,8 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
                   <button
                     key={tool}
                     type="button"
-                    className="subtle-button"
+                    className={`subtle-button ${preferences.tool === tool ? 'selected-tool' : ''}`}
+                    aria-pressed={preferences.tool === tool}
                     onClick={() => {
                       setPreferences({ tool })
                       setShowShapes(false)
@@ -314,78 +499,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             </span>
           </div>
         )}
-        <canvas
-          ref={canvasRef}
-          tabIndex={0}
-          aria-label="Drawing canvas. Use arrow keys to move and Space to start or finish a stroke. Escape cancels."
-          data-gesture="canvas"
-          onPointerDown={(event) => {
-            if (event.button !== 0 || stroke.current) return
-            pointer.current = event.pointerId
-            event.currentTarget.setPointerCapture(event.pointerId)
-            begin(localPoint(event.clientX, event.clientY), 'pointer')
-          }}
-          onPointerMove={(event) => {
-            if (pointer.current !== event.pointerId) return
-            const samples = event.nativeEvent.getCoalescedEvents?.()
-            if (samples?.length) {
-              const rect = event.currentTarget.getBoundingClientRect()
-              for (const sample of samples) move(localPoint(sample.clientX, sample.clientY, rect))
-            } else move(localPoint(event.clientX, event.clientY))
-          }}
-          onPointerUp={(event) => {
-            if (pointer.current !== event.pointerId) return
-            move(localPoint(event.clientX, event.clientY))
-            pointer.current = null
-            end()
-          }}
-          onLostPointerCapture={() => {
-            if (pointer.current !== null) {
-              pointer.current = null
-              end(true)
-            }
-          }}
-          onPointerCancel={() => {
-            pointer.current = null
-            end(true)
-          }}
-          onKeyDown={(event) => {
-            const point = keyboardPoint.current
-            const step = event.shiftKey ? 0.04 : 0.012
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-              event.preventDefault()
-              if (event.shiftKey) redo()
-              else undo()
-              return
-            }
-            if (event.key === 'Escape') {
-              end(true)
-              return
-            }
-            if (event.code === 'Space') {
-              event.preventDefault()
-              if (!event.repeat) {
-                if (strokeSource.current === 'keyboard') end()
-                else if (!stroke.current) begin({ ...point }, 'keyboard')
-              }
-              return
-            }
-            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-            event.preventDefault()
-            if (event.key === 'ArrowLeft') point.x = Math.max(0, point.x - step)
-            if (event.key === 'ArrowRight') point.x = Math.min(1, point.x + step)
-            if (event.key === 'ArrowUp') point.y = Math.max(0, point.y - step)
-            if (event.key === 'ArrowDown') point.y = Math.min(1, point.y + step)
-            if (keyboardCursor.current) {
-              keyboardCursor.current.style.left = `${point.x * 100}%`
-              keyboardCursor.current.style.top = `${point.y * 100}%`
-            }
-            if (strokeSource.current === 'keyboard') move({ ...point })
-          }}
-          onBlur={() => {
-            if (strokeSource.current === 'keyboard') end()
-          }}
-        />
+        <canvas {...canvasProps} />
         <span className="canvas-keyboard-cursor" ref={keyboardCursor} aria-hidden="true" />
         <span className="board-corner top-left" />
         <span className="board-corner top-right" />
@@ -417,6 +531,15 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
           <button
             type="button"
             className="icon-button"
+            title="Save drawing"
+            aria-label="Save drawing"
+            onClick={save}
+          >
+            <Save />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
             onClick={exportPng}
             title="Export PNG"
             aria-label="Export PNG"
@@ -429,12 +552,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
           id="clear-canvas"
           className="subtle-button danger-hover"
           disabled={!strokes.length}
-          onClick={() =>
-            confirm('Clear the canvas?', () => {
-              end(true)
-              push(() => [])
-            })
-          }
+          onClick={() => confirm('Clear the canvas?', clear)}
         >
           <Trash2 /> Clear Canvas
         </button>
