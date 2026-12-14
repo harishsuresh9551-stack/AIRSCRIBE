@@ -1,0 +1,430 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Circle,
+  Download,
+  Eraser,
+  Highlighter,
+  Minus,
+  Paintbrush,
+  Palette,
+  PenLine,
+  Pencil,
+  Plus,
+  Rainbow,
+  Redo2,
+  Slash,
+  Square,
+  Trash2,
+  Triangle,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react'
+import { paint, shapes, type Stroke } from '../core/drawing'
+import type { Point } from '../core/gestures'
+import type { Preferences, Tool } from '../core/preferences'
+
+const colors = ['#28e2fc', '#818cf8', '#b785ff', '#f475c7', '#fb7185', '#ffc96b', '#53e7a1', '#f1f5ff']
+const brushes: { tool: Tool; label: string; icon: LucideIcon }[] = [
+  { tool: 'pen', label: 'Pen', icon: PenLine },
+  { tool: 'pencil', label: 'Pencil', icon: Pencil },
+  { tool: 'marker', label: 'Marker', icon: Paintbrush },
+  { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
+  { tool: 'eraser', label: 'Eraser', icon: Eraser },
+  { tool: 'rainbow', label: 'Rainbow pen', icon: Rainbow },
+]
+const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
+  { tool: 'line', label: 'Line', icon: Slash },
+  { tool: 'rectangle', label: 'Rectangle', icon: Square },
+  { tool: 'ellipse', label: 'Ellipse', icon: Circle },
+  { tool: 'triangle', label: 'Triangle', icon: Triangle },
+]
+
+export type CanvasHistory = { entries: Stroke[][]; index: number }
+export const emptyCanvas: CanvasHistory = { entries: [[]], index: 0 }
+
+interface Props {
+  preferences: Preferences
+  setPreferences: (patch: Partial<Preferences>) => void
+  history: CanvasHistory
+  setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
+  confirm: (title: string, action: () => void) => void
+  notify: (message: string) => void
+}
+
+export function DrawingPanel({ preferences, setPreferences, history, setHistory, confirm, notify }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const stroke = useRef<Stroke | null>(null)
+  const pointer = useRef<number | null>(null)
+  const keyboardPoint = useRef<Point>({ x: 0.5, y: 0.5 })
+  const keyboardCursor = useRef<HTMLSpanElement>(null)
+  const [active, setActive] = useState(false)
+  const [showShapes, setShowShapes] = useState(false)
+  const callbacks = useRef({ preferences, history })
+  callbacks.current = { preferences, history }
+  const strokes = history.entries[history.index]
+
+  const surface = () => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    const { width, height } = canvas.getBoundingClientRect()
+    if (width < 1 || height < 1) return
+    const scale = Math.min(window.devicePixelRatio || 1, 2)
+    if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
+      canvas.width = Math.round(width * scale)
+      canvas.height = Math.round(height * scale)
+    }
+    context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
+    return { context, width, height }
+  }
+
+  const redraw = () => {
+    const bounds = surface()
+    if (!bounds) return
+    const { context, width, height } = bounds
+    context.clearRect(0, 0, width, height)
+    const { history } = callbacks.current
+    history.entries[history.index].forEach((item) => paint(context, item, width, height))
+    if (stroke.current) paint(context, stroke.current, width, height)
+  }
+
+  useEffect(redraw, [strokes])
+  useEffect(() => {
+    const observer = new ResizeObserver(redraw)
+    if (canvasRef.current) observer.observe(canvasRef.current)
+    return () => observer.disconnect()
+  }, [])
+
+  const begin = (point: Point) => {
+    if (stroke.current) return
+    const { tool, color, width } = callbacks.current.preferences
+    stroke.current = { tool, color, width, points: [point] }
+    setActive(true)
+    redraw()
+  }
+
+  const move = (point: Point) => {
+    const item = stroke.current
+    if (!item) return
+    const last = item.points.at(-1)!
+    if (Math.hypot(last.x - point.x, last.y - point.y) < 0.001) return
+    if (shapes.includes(item.tool)) {
+      item.points[1] = point
+      redraw()
+    } else {
+      item.points.push(point)
+      const bounds = surface()
+      if (bounds) paint(bounds.context, item, bounds.width, bounds.height, item.points.length - 1)
+    }
+  }
+
+  const push = (items: Stroke[]) =>
+    setHistory((previous) => {
+      const entries = [...previous.entries.slice(Math.max(0, previous.index - 59), previous.index + 1), items]
+      return { entries, index: entries.length - 1 }
+    })
+
+  const end = (cancelled = false) => {
+    const item = stroke.current
+    if (!item) return
+    stroke.current = null
+    setActive(false)
+    if (cancelled || (shapes.includes(item.tool) && item.points.length < 2)) redraw()
+    else {
+      const current = callbacks.current.history
+      push([...current.entries[current.index], item])
+    }
+  }
+
+  const localPoint = (x: number, y: number) => {
+    const rect = canvasRef.current!.getBoundingClientRect()
+    const limit = (value: number) => Math.min(1, Math.max(0, value))
+    return { x: limit((x - rect.left) / rect.width), y: limit((y - rect.top) / rect.height) }
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const handle = (event: Event) => {
+      const { type, x, y } = (event as CustomEvent<{ type: string; x: number; y: number }>).detail
+      if (pointer.current !== null || !canvasRef.current) return
+      const point = localPoint(x, y)
+      if (type === 'dragstart') begin(point)
+      if (type === 'dragmove') move(point)
+      if (type === 'dragend') {
+        move(point)
+        end()
+      }
+      if (type === 'cancel') end(true)
+    }
+    canvas?.addEventListener('airdrag', handle)
+    return () => canvas?.removeEventListener('airdrag', handle)
+  }, [])
+
+  const undo = () => {
+    end(true)
+    setHistory((previous) => ({ ...previous, index: Math.max(0, previous.index - 1) }))
+  }
+  const redo = () => {
+    end(true)
+    setHistory((previous) => ({ ...previous, index: Math.min(previous.entries.length - 1, previous.index + 1) }))
+  }
+
+  const exportPng = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        notify('PNG export failed.')
+        return
+      }
+      const url = URL.createObjectURL(blob),
+        link = document.createElement('a')
+      link.href = url
+      link.download = 'airscribe-drawing.png'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      notify('Drawing exported as PNG.')
+    }, 'image/png')
+  }
+
+  return (
+    <section className="panel drawing-panel" aria-labelledby="drawing-title">
+      <div className="panel-heading">
+        <div className="panel-title">
+          <span className="panel-icon cyan">
+            <Palette />
+          </span>
+          <div>
+            <h2 id="drawing-title">Smart Canvas</h2>
+            <p>Sketch, annotate, and create</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="icon-button danger-hover"
+            disabled={!strokes.length}
+            title="Clear canvas"
+            aria-label="Clear canvas"
+            onClick={() =>
+              confirm('Clear the canvas?', () => {
+                end(true)
+                push([])
+              })
+            }
+          >
+            <Trash2 />
+          </button>
+          <button type="button" className="subtle-button export-button" onClick={exportPng}>
+            <Download />
+            <span>Export PNG</span>
+          </button>
+        </div>
+      </div>
+      <div className="drawing-tools">
+        <div className="brushes" aria-label="Drawing tools">
+          {brushes.map(({ tool, label, icon: Icon }) => (
+            <button
+              key={tool}
+              type="button"
+              className={`icon-button tool-button ${preferences.tool === tool ? 'selected-tool' : ''}`}
+              aria-label={label}
+              title={label}
+              aria-pressed={preferences.tool === tool}
+              onClick={() => {
+                setPreferences({ tool })
+                setShowShapes(false)
+              }}
+            >
+              <Icon />
+            </button>
+          ))}
+          <div className="shapes-wrap">
+            <button
+              type="button"
+              className={`icon-button tool-button ${shapes.includes(preferences.tool) || showShapes ? 'selected-tool' : ''}`}
+              aria-label="Shapes"
+              title="Shapes"
+              aria-expanded={showShapes}
+              onClick={() => setShowShapes(!showShapes)}
+            >
+              <Square />
+            </button>
+            {showShapes && (
+              <div className="shape-options">
+                {shapeTools.map(({ tool, label, icon: Icon }) => (
+                  <button
+                    key={tool}
+                    type="button"
+                    className="subtle-button"
+                    onClick={() => {
+                      setPreferences({ tool })
+                      setShowShapes(false)
+                    }}
+                  >
+                    <Icon />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="history-tools">
+          <button
+            type="button"
+            className="icon-button tool-button"
+            title="Undo"
+            aria-label="Undo"
+            disabled={history.index === 0}
+            onClick={undo}
+          >
+            <Undo2 />
+          </button>
+          <button
+            type="button"
+            className="icon-button tool-button"
+            title="Redo"
+            aria-label="Redo"
+            disabled={history.index === history.entries.length - 1}
+            onClick={redo}
+          >
+            <Redo2 />
+          </button>
+        </div>
+      </div>
+      <div className="artboard">
+        {!active && !strokes.length && (
+          <div className="artboard-placeholder" aria-hidden="true">
+            <PenLine />
+            <strong>Make your mark</strong>
+            <span>
+              {preferences.mode === 'drawing'
+                ? 'Pinch and drag to draw'
+                : 'Draw with your mouse or switch to Drawing mode'}
+            </span>
+          </div>
+        )}
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          aria-label="Drawing canvas. Use arrow keys to move and Space to start or finish a stroke. Escape cancels."
+          data-gesture="canvas"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || stroke.current) return
+            pointer.current = event.pointerId
+            event.currentTarget.setPointerCapture(event.pointerId)
+            begin(localPoint(event.clientX, event.clientY))
+          }}
+          onPointerMove={(event) => {
+            if (pointer.current === event.pointerId) move(localPoint(event.clientX, event.clientY))
+          }}
+          onPointerUp={(event) => {
+            if (pointer.current !== event.pointerId) return
+            move(localPoint(event.clientX, event.clientY))
+            pointer.current = null
+            end()
+          }}
+          onLostPointerCapture={() => {
+            if (pointer.current !== null) {
+              pointer.current = null
+              end(true)
+            }
+          }}
+          onPointerCancel={() => {
+            pointer.current = null
+            end(true)
+          }}
+          onKeyDown={(event) => {
+            const point = keyboardPoint.current
+            const step = event.shiftKey ? 0.04 : 0.012
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+              event.preventDefault()
+              if (event.shiftKey) redo()
+              else undo()
+              return
+            }
+            if (event.key === 'Escape') {
+              end(true)
+              return
+            }
+            if (event.code === 'Space') {
+              event.preventDefault()
+              if (!event.repeat && pointer.current === null) {
+                if (stroke.current) end()
+                else begin({ ...point })
+              }
+              return
+            }
+            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+            event.preventDefault()
+            if (event.key === 'ArrowLeft') point.x = Math.max(0, point.x - step)
+            if (event.key === 'ArrowRight') point.x = Math.min(1, point.x + step)
+            if (event.key === 'ArrowUp') point.y = Math.max(0, point.y - step)
+            if (event.key === 'ArrowDown') point.y = Math.min(1, point.y + step)
+            if (keyboardCursor.current) {
+              keyboardCursor.current.style.left = `${point.x * 100}%`
+              keyboardCursor.current.style.top = `${point.y * 100}%`
+            }
+            if (pointer.current === null) move({ ...point })
+          }}
+          onBlur={() => {
+            if (pointer.current === null) end()
+          }}
+        />
+        <span className="canvas-keyboard-cursor" ref={keyboardCursor} aria-hidden="true" />
+        <span className="board-corner top-left" />
+        <span className="board-corner top-right" />
+        <span className="board-corner bottom-left" />
+        <span className="board-corner bottom-right" />
+      </div>
+      <div className="drawing-footer">
+        <div className="swatches" aria-label="Drawing colors">
+          {colors.map((color) => (
+            <button
+              key={color}
+              type="button"
+              className={color === preferences.color ? 'active-swatch' : ''}
+              style={{ '--swatch': color } as React.CSSProperties}
+              title={color}
+              aria-label={`Color ${color}`}
+              aria-pressed={color === preferences.color}
+              onClick={() => setPreferences({ color })}
+            />
+          ))}
+        </div>
+        <div className="brush-size">
+          <button
+            type="button"
+            className="icon-button tool-button"
+            title="Thinner brush"
+            aria-label="Thinner brush"
+            disabled={preferences.width <= 1}
+            onClick={() => setPreferences({ width: Math.max(1, preferences.width - 1) })}
+          >
+            <Minus />
+          </button>
+          <input
+            aria-label="Brush thickness"
+            type="range"
+            min="1"
+            max="28"
+            value={preferences.width}
+            onChange={(event) => setPreferences({ width: +event.target.value })}
+          />
+          <button
+            type="button"
+            className="icon-button tool-button"
+            title="Thicker brush"
+            aria-label="Thicker brush"
+            disabled={preferences.width >= 28}
+            onClick={() => setPreferences({ width: Math.min(28, preferences.width + 1) })}
+          >
+            <Plus />
+          </button>
+          <span>{preferences.width} px</span>
+        </div>
+      </div>
+    </section>
+  )
+}

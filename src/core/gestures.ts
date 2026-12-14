@@ -1,0 +1,237 @@
+import type { Bounds, Mode } from './preferences'
+
+export type Point = { x: number; y: number }
+export type Landmark = Point & { z: number }
+export type Pose = 'point' | 'pinch' | 'palm' | 'two' | 'neutral'
+export type Target = { id: string; kind: 'button' | 'key' | 'canvas' | 'range' }
+export type GestureAction =
+  | { type: 'click' | 'dragstart' | 'dragmove' | 'dragend' | 'cancel'; target: Target; point: Point }
+  | { type: 'mode' }
+  | { type: 'swipe'; direction: 'left' | 'right' | 'up' | 'down'; point: Point }
+
+export interface GestureOptions {
+  sensitivity: number
+  hoverDelay: number
+  debounce: number
+  pinch: number
+  bounds: Bounds
+  mode: Mode
+  aspect?: number
+}
+
+const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n))
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+const blend = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+
+export function pinchRatio(hand: Landmark[], aspect = 1) {
+  const imageDistance = (a: Point, b: Point) => Math.hypot((a.x - b.x) * aspect, a.y - b.y)
+  const palmSize = (imageDistance(hand[0], hand[9]) + imageDistance(hand[5], hand[17])) / 2
+  return imageDistance(hand[4], hand[8]) / Math.max(0.001, palmSize)
+}
+
+export function handPose(hand: Landmark[], pinching: boolean): Pose {
+  if (pinching) return 'pinch'
+  const extended = (base: number) => {
+    const root = hand[base],
+      joint = hand[base + 1],
+      tip = hand[base + 3]
+    const a = { x: joint.x - root.x, y: joint.y - root.y, z: joint.z - root.z }
+    const b = { x: tip.x - joint.x, y: tip.y - joint.y, z: tip.z - joint.z }
+    const straightness =
+      (a.x * b.x + a.y * b.y + a.z * b.z) /
+      Math.max(0.000001, Math.hypot(a.x, a.y, a.z) * Math.hypot(b.x, b.y, b.z))
+    return straightness > 0.48 && distance(tip, root) > distance(joint, root) * 1.45
+  }
+  const index = extended(5),
+    middle = extended(9),
+    ring = extended(13),
+    pinky = extended(17)
+  if (index && middle && ring && pinky) return 'palm'
+  if (index && middle && !ring && !pinky) return 'two'
+  if (index && !middle && !ring && !pinky) return 'point'
+  return 'neutral'
+}
+
+export class OneEuroFilter {
+  private previous?: { raw: Point; value: Point; velocity: Point; time: number }
+
+  update(raw: Point, time: number, sensitivity: number) {
+    const last = this.previous
+    if (!last || time - last.time > 250) {
+      this.previous = { raw, value: raw, velocity: { x: 0, y: 0 }, time }
+      return raw
+    }
+    const dt = Math.max(0.001, (time - last.time) / 1000)
+    const alpha = (cutoff: number) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt))
+    const velocity = blend(last.velocity, { x: (raw.x - last.raw.x) / dt, y: (raw.y - last.raw.y) / dt }, alpha(1))
+    const cutoff = 0.95 + sensitivity * 0.035 + Math.hypot(velocity.x, velocity.y) * (2 + sensitivity * 0.09)
+    const value = blend(last.value, raw, alpha(cutoff))
+    this.previous = { raw, value, velocity, time }
+    return value
+  }
+
+  reset() {
+    this.previous = undefined
+  }
+}
+
+type Press = { target: Target; from: Point; at: number; dragging: boolean; cancelled: boolean }
+
+export class GestureEngine {
+  private filter = new OneEuroFilter()
+  private hovering: { target: Target; at: number; origin: Point } | null = null
+  private press: Press | null = null
+  private pinching = false
+  private needsRelease = true
+  private lastAction = -Infinity
+  private pose: Pose = 'neutral'
+  private poseAt = 0
+  private poseFired = false
+  private paused = false
+  private swipeStart: { point: Point; at: number } | null = null
+  private lastSwipe = -Infinity
+  private lastFrame = -Infinity
+  private point: Point = { x: 0.5, y: 0.5 }
+
+  reset(): GestureAction[] {
+    const events: GestureAction[] = this.press?.dragging
+      ? [{ type: 'cancel', target: this.press.target, point: this.point }]
+      : []
+    this.press = null
+    this.hovering = null
+    this.pinching = false
+    this.needsRelease = true
+    this.pose = 'neutral'
+    this.poseFired = false
+    this.paused = false
+    this.swipeStart = null
+    this.lastFrame = -Infinity
+    this.filter.reset()
+    return events
+  }
+
+  update(hand: Landmark[] | null, time: number, opts: GestureOptions, hitTest: (point: Point) => Target | null) {
+    const actions: GestureAction[] = []
+    if (!hand || hand.length < 21)
+      return {
+        actions: this.reset(),
+        point: null,
+        target: null,
+        pose: 'neutral' as Pose,
+        progress: 0,
+        paused: false,
+      }
+    if (time - this.lastFrame > 250) actions.push(...this.reset())
+    this.lastFrame = time
+
+    const index = hand[8]
+    const raw = {
+      x: clamp((1 - index.x - opts.bounds.left) / (opts.bounds.right - opts.bounds.left)),
+      y: clamp((index.y - opts.bounds.top) / (opts.bounds.bottom - opts.bounds.top)),
+    }
+    const point = this.filter.update(raw, time, opts.sensitivity)
+    this.point = point
+    const ratio = pinchRatio(hand, opts.aspect)
+    const wasPinching = this.pinching
+    this.pinching = ratio < opts.pinch + (wasPinching ? 0.13 : 0)
+    if (!this.pinching) this.needsRelease = false
+    const pose = handPose(hand, this.pinching)
+    if (pose !== this.pose) {
+      this.pose = pose
+      this.poseAt = time
+      this.poseFired = false
+    }
+
+    if (pose === 'palm') {
+      if (this.press?.dragging) actions.push({ type: 'cancel', target: this.press.target, point })
+      this.press = null
+      this.hovering = null
+      if (time - this.poseAt >= 180) this.paused = true
+    }
+    if (this.paused && pose === 'point' && time - this.poseAt > 150) this.paused = false
+
+    if (pose === 'two' && !this.paused && !this.poseFired && time - this.poseAt >= 500) {
+      this.poseFired = true
+      this.hovering = null
+      actions.push({ type: 'mode' })
+    }
+
+    const over =
+      !this.paused && (pose === 'point' || this.pinching || (wasPinching && Boolean(this.press)))
+        ? hitTest(point)
+        : null
+    const stable = Boolean(this.hovering && time - this.hovering.at >= opts.hoverDelay)
+
+    if (
+      this.pinching &&
+      !wasPinching &&
+      !this.needsRelease &&
+      !this.paused &&
+      stable &&
+      this.hovering &&
+      time - this.lastAction >= opts.debounce
+    ) {
+      const target = this.hovering.target
+      const drag = target.kind === 'range' || (target.kind === 'canvas' && opts.mode === 'drawing')
+      if (target.kind !== 'canvas' || drag) {
+        this.press = { target, from: point, at: time, dragging: drag, cancelled: false }
+        if (drag) actions.push({ type: 'dragstart', target, point })
+      }
+    }
+
+    if (this.press && this.pinching) {
+      const press = this.press
+      if (press.dragging) actions.push({ type: 'dragmove', target: press.target, point })
+      else if (distance(press.from, point) > 0.085 || time - press.at > 1800) press.cancelled = true
+    }
+
+    if (wasPinching && !this.pinching && this.press) {
+      const press = this.press
+      if (press.dragging) actions.push({ type: 'dragend', target: press.target, point })
+      else if (
+        !press.cancelled &&
+        distance(press.from, point) <= 0.085 &&
+        time - press.at >= 55 &&
+        time - press.at <= 1800
+      ) {
+        actions.push({ type: 'click', target: press.target, point })
+      }
+      this.press = null
+      this.hovering = null
+      this.lastAction = time
+    }
+
+    if (!this.pinching && !this.paused && pose === 'point') {
+      if (!over) this.hovering = null
+      else if (
+        !this.hovering ||
+        over.id !== this.hovering.target.id ||
+        distance(point, this.hovering.origin) > 0.038
+      ) {
+        this.hovering = { target: over, at: time, origin: point }
+      }
+    } else if (!this.pinching) this.hovering = null
+
+    if (opts.mode === 'control' && pose === 'point' && !this.paused && time - this.lastSwipe > 700) {
+      if (!this.swipeStart || time - this.swipeStart.at > 260) this.swipeStart = { point, at: time }
+      const dx = point.x - this.swipeStart.point.x,
+        dy = point.y - this.swipeStart.point.y
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 0.34) {
+        const direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
+        actions.push({ type: 'swipe', direction, point })
+        this.lastSwipe = time
+        this.swipeStart = null
+        this.hovering = null
+      }
+    } else this.swipeStart = null
+
+    const target = this.press?.target ?? this.hovering?.target ?? null
+    const progress =
+      this.press && !this.press.cancelled
+        ? 1
+        : this.hovering && !this.pinching
+          ? clamp((time - this.hovering.at) / opts.hoverDelay)
+          : 0
+    return { actions, point, target, pose, progress, paused: this.paused }
+  }
+}
