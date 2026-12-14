@@ -115,6 +115,8 @@ input[type=range] { accent-color: #a38bf8; cursor: ew-resize; }
 .gesture-cursor { position: fixed; width: 0; height: 0; inset: 0 auto auto 0; z-index: 100; pointer-events: none; }
 .gesture-cursor span { position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle, #d7ffff 0 13%, transparent 16%), radial-gradient(circle, #162b50 0 48%, transparent 51%), conic-gradient(#6bf4ff var(--progress, 0%), #83a2d577 0); border: 1px solid #a4dffa; box-shadow: 0 0 11px #63e9ff8f; }
 .gesture-cursor[data-pose='pinch'] span { border-color: #e2aeff; box-shadow: 0 0 15px #ae76ff; }
+.gesture-cursor span::before { content: ''; position: absolute; inset: -5px; border: 1px solid #a6f7ff88; border-radius: 50%; box-shadow: 0 0 9px #38ddff60; }
+.gesture-cursor[data-pose='pinch'] span::before { border-color: #e6abffab; box-shadow: 0 0 11px #ba63ff93; }
 .gesture-cursor[data-pose='paused'] span { opacity: .45; border-color: #ffc886; }
 
 @media (prefers-reduced-motion: reduce) {

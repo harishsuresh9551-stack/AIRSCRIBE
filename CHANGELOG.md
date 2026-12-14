@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reduced cursor jitter and required stable pinch closure and release before activating a key or drawing tool.
+- Kept fingertip tracking on the selected hand across frames and made virtual caret controls respect composed characters.
+
 - Rebuilt the desktop dashboard around the supplied reference, including the neon header, compact sidebar, split webcam and canvas, full-width keyboard, and right-hand controls.
 - Added direct keyboard switches for predictive text and autocorrect, an expanded symbol layout, a separate brush settings panel, and measured confidence and status displays.
 - Added a labelled standby image with a local landmark overlay and an editable neon sample stroke.

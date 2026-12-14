@@ -86,8 +86,11 @@ describe('gesture state transitions', () => {
     expect(run(160, landmarks({ ratio: 0.2 })).actions).toEqual([])
     expect(run(220, landmarks({ ratio: 0.38 })).pose).toBe('pinch')
     expect(run(330, landmarks({ ratio: 0.22 })).actions).toEqual([])
-    expect(run(420).actions).toEqual([expect.objectContaining({ type: 'click', target: key })])
-    expect(run(450).actions).toEqual([])
+    expect(run(350).actions).toEqual([])
+    expect(run(380, landmarks({ ratio: 0.38 })).actions).toEqual([])
+    expect(run(420).actions).toEqual([])
+    expect(run(450).actions).toEqual([expect.objectContaining({ type: 'click', target: key })])
+    expect(run(480).actions).toEqual([])
   })
   it('blocks quick pinches, initial closed hands and clicks before a stable hover', () => {
     const initial = runner()
@@ -100,14 +103,20 @@ describe('gesture state transitions', () => {
     const quick = runner()
     quick.settle()
     quick.run(155, landmarks({ ratio: 0.2 }))
-    expect(quick.run(190).actions).toEqual([])
+    expect(quick.run(240).actions).toEqual([])
+    expect(quick.run(275).actions).toEqual([])
+    const drawing = runner(() => canvas, { mode: 'drawing' })
+    drawing.settle()
+    expect(drawing.run(160, landmarks({ ratio: 0.2 })).actions).toEqual([])
+    expect(drawing.run(200).actions).toEqual([])
   })
   it('holds the settled target instead of retargeting a pinch near a key boundary', () => {
     const { run, settle } = runner((point) => (point.x > 0.512 ? otherKey : key))
     settle()
     run(180, landmarks({ ratio: 0.2, x: 0.54 }))
     run(240, landmarks({ ratio: 0.2, x: 0.54 }))
-    expect(run(280, landmarks({ x: 0.54 })).actions).toEqual([
+    expect(run(280, landmarks({ x: 0.54 })).actions).toEqual([])
+    expect(run(310, landmarks({ x: 0.54 })).actions).toEqual([
       expect.objectContaining({ type: 'click', target: key }),
     ])
   })
@@ -115,14 +124,18 @@ describe('gesture state transitions', () => {
     const { run, settle } = runner()
     settle()
     run(175, landmarks({ ratio: 0.2, x: 0.83 }))
+    run(205, landmarks({ ratio: 0.2, x: 0.83 }))
     expect(run(250, landmarks({ x: 0.83 })).actions).toEqual([])
+    expect(run(280, landmarks({ x: 0.83 })).actions).toEqual([])
   })
   it('gives a compact pinch priority over fist clearing in Typing mode', () => {
     const { run, settle } = runner()
     settle()
     const compact = landmarks({ pose: 'fist', yOffset: -0.275 })
     expect(run(175, compact).pose).toBe('pinch')
-    expect(run(250).actions).toEqual([expect.objectContaining({ type: 'click', target: key })])
+    run(210, compact)
+    expect(run(250).actions).toEqual([])
+    expect(run(280).actions).toEqual([expect.objectContaining({ type: 'click', target: key })])
   })
   it('cancels a click when the hand leaves or moves too far', () => {
     const lost = runner()
@@ -140,38 +153,50 @@ describe('gesture state transitions', () => {
     const { run, settle } = runner()
     settle()
     run(160, landmarks({ ratio: 0.2 }))
-    expect(run(230).actions[0]?.type).toBe('click')
+    run(190, landmarks({ ratio: 0.2 }))
+    expect(run(230).actions).toEqual([])
+    expect(run(260).actions[0]?.type).toBe('click')
     run(275)
-    run(360, landmarks({ ratio: 0.2 }))
+    run(390)
+    run(400, landmarks({ ratio: 0.2 }))
+    run(430, landmarks({ ratio: 0.2 }))
     expect(run(460).actions).toEqual([])
+    expect(run(490).actions).toEqual([])
     run(510)
     run(580, landmarks({ ratio: 0.2 }))
-    expect(run(650).actions[0]?.type).toBe('click')
+    run(610, landmarks({ ratio: 0.2 }))
+    expect(run(650).actions).toEqual([])
+    expect(run(680).actions[0]?.type).toBe('click')
   })
   it('draws by holding a pinch and cancels an unfinished stroke on hand loss', () => {
     const { run, settle } = runner(() => canvas, { mode: 'drawing' })
     settle()
-    expect(run(175, landmarks({ ratio: 0.2 })).actions.map((action) => action.type)).toEqual([
+    expect(run(175, landmarks({ ratio: 0.2 })).actions).toEqual([])
+    expect(run(205, landmarks({ ratio: 0.2 })).actions.map((action) => action.type)).toEqual([
       'dragstart',
       'dragmove',
     ])
     expect(run(230, landmarks({ ratio: 0.2, x: 0.65 })).actions[0]?.type).toBe('dragmove')
-    expect(run(260).actions[0]?.type).toBe('dragend')
+    expect(run(260).actions).toEqual([])
+    expect(run(290).actions[0]?.type).toBe('dragend')
     settle(350)
     run(530, landmarks({ ratio: 0.2 }))
-    expect(run(570, null).actions[0]?.type).toBe('cancel')
+    run(560, landmarks({ ratio: 0.2 }))
+    expect(run(590, null).actions[0]?.type).toBe('cancel')
   })
   it('anchors a stroke before pinch closure and finishes at the last held position', () => {
     const { run, settle } = runner(() => canvas, { mode: 'drawing' })
     settle()
-    const started = run(175, landmarks({ ratio: 0.2, x: 0.53 }))
+    run(175, landmarks({ ratio: 0.2, x: 0.53 }))
+    const started = run(205, landmarks({ ratio: 0.2, x: 0.53 }))
     expect(started.actions[0]).toMatchObject({
       type: 'dragstart',
       target: canvas,
       point: { x: 0.5, y: expect.closeTo(0.315) },
     })
     const held = run(225, landmarks({ ratio: 0.2, x: 0.62 }))
-    const released = run(270, landmarks({ x: 0.82 }))
+    run(270, landmarks({ x: 0.82 }))
+    const released = run(300, landmarks({ x: 0.82 }))
     expect(released.actions).toEqual([{ ...held.actions[0], type: 'dragend' }])
   })
   it('disables drawing pinches outside Drawing mode', () => {
@@ -223,12 +248,24 @@ describe('gesture state transitions', () => {
   it('keeps a locked drawing pinch active even when a compact pose resembles a fist', () => {
     const { run, settle } = runner(() => canvas, { mode: 'drawing', allowClear: true })
     settle()
-    const start = run(175, landmarks({ ratio: 0.2 }))
+    run(175, landmarks({ ratio: 0.2 }))
+    const start = run(205, landmarks({ ratio: 0.2 }))
     expect(start.actions[0]?.type).toBe('dragstart')
     const fist = landmarks({ pose: 'fist' })
     const continued = [280, 455, 630, 805, 980, 1155].flatMap((time) => run(time, fist).actions)
     expect(continued.map(({ type }) => type)).toEqual(Array(6).fill('dragmove'))
-    expect(run(1190).actions[0]?.type).toBe('dragend')
+    expect(run(1190).actions).toEqual([])
+    expect(run(1220).actions[0]?.type).toBe('dragend')
+  })
+  it('keeps a settled cursor still through small alternating fingertip noise', () => {
+    const { run, settle } = runner()
+    settle()
+    for (let i = 0; i < 12; i++) {
+      const sample = run(180 + 33 * i, landmarks({ x: i % 2 ? 0.503 : 0.497 }))
+      expect(sample.point?.x).toBeCloseTo(0.5, 4)
+      expect(sample.target).toBe(key)
+    }
+    expect(run(600, landmarks({ x: 0.64 })).point!.x).toBeGreaterThan(0.54)
   })
   it('reports fast directional swipes only in Control mode', () => {
     for (const mode of ['control', 'typing'] as const) {

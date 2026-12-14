@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Preferences } from '../core/preferences'
-import { correctClosingWord, replaceSelection, suggestions } from '../core/typing'
+import { correctClosingWord, replaceSelection, stepCaret, suggestions } from '../core/typing'
 
 const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 const symbols = ['1234567890', '!@#$%^&*()-_+=', '[]{}<>`~|\\:;"\',.?/']
@@ -95,8 +95,7 @@ export function KeyboardPanel({ preferences, setPreferences, text, setText, onTy
     const { start, end } = cursor.current
     switch (key) {
       case 'backspace': {
-        const previous = Array.from(text.slice(0, start)).at(-1)?.length ?? 0
-        const from = start === end ? start - previous : start
+        const from = start === end ? stepCaret(text, start, -1) : start
         update('', from, end)
         break
       }
@@ -111,10 +110,10 @@ export function KeyboardPanel({ preferences, setPreferences, text, setText, onTy
         setShift(false)
         break
       case 'left':
-        placeCaret(Math.max(0, start === end ? start - 1 : start))
+        placeCaret(start === end ? stepCaret(text, start, -1) : start)
         break
       case 'right':
-        placeCaret(Math.min(text.length, start === end ? end + 1 : end))
+        placeCaret(start === end ? stepCaret(text, end, 1) : end)
         break
       default:
         update(key)

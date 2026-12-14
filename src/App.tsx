@@ -247,7 +247,7 @@ export default function App() {
   const hit = (point: Point): Target | null => {
     const { x, y } = viewport(point)
     const top = document.elementFromPoint(x, y)
-    const dialog = document.querySelector('dialog:modal')
+    const dialog = state.current.overlay ? document.querySelector('dialog:modal') : null
     const selector = 'button:not(:disabled), a[href], textarea, input:not(:disabled), [data-gesture="canvas"]'
     let candidate = top?.closest<HTMLElement>(selector)
     const keyboard = top?.closest('.keys')
@@ -282,14 +282,19 @@ export default function App() {
 
   const processFrame = (frame: TrackingFrame) => {
     const opts = state.current.preferences
-    const candidates = frame.hands.filter((hand) => opts.hand === 'Any' || hand.hand === opts.hand)
+    const candidates = frame.hands.filter((hand) => hand.landmarks.length === 21 && (opts.hand === 'Any' || hand.hand === opts.hand))
     const previous = priorHand.current
     let selected: HandResult | undefined
     if (previous) {
       const wrist = previous.landmarks[0]
+      const palm = previous.landmarks[9]
       let distance = 0.23
       for (const hand of candidates) {
-        const next = Math.hypot(hand.landmarks[0].x - wrist.x, hand.landmarks[0].y - wrist.y)
+        if (previous.hand !== 'Unknown' && hand.hand !== 'Unknown' && previous.hand !== hand.hand) continue
+        const next = (
+          Math.hypot(hand.landmarks[0].x - wrist.x, hand.landmarks[0].y - wrist.y) +
+          Math.hypot(hand.landmarks[9].x - palm.x, hand.landmarks[9].y - palm.y)
+        ) / 2
         if (next < distance) {
           selected = hand
           distance = next
@@ -331,11 +336,12 @@ export default function App() {
       : cursor.current
     const target = result.target ? elementFor(result.target) : null
     if (node) {
+      const wasVisible = !node.hidden
       node.hidden = !result.point
       if (result.point) {
         const key = result.target?.kind === 'key' && result.progress === 1 ? target?.getBoundingClientRect() : null
         const point = key ? { x: key.left + key.width / 2, y: key.top + key.height / 2 } : viewport(result.point)
-        node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
+        if (!result.paused || !wasVisible) node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
         node.style.setProperty('--progress', `${Math.round(result.progress * 100)}%`)
         node.dataset.pose = result.paused ? 'paused' : result.pose
       }

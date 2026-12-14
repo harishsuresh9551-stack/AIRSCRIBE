@@ -31,6 +31,16 @@ const nextWords: Record<string, string[]> = {
   the: ['time', 'world', 'first'],
   '': ['Hello', 'I', 'The'],
 }
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : undefined
+
+export function stepCaret(text: string, caret: number, direction: -1 | 1) {
+  const adjacent = direction === -1 ? caret - 1 : caret
+  if (adjacent < 0 || adjacent >= text.length) return direction === -1 ? 0 : text.length
+  const segment = graphemes?.segment(text).containing(adjacent)
+  if (segment) return direction === -1 ? segment.index : segment.index + segment.segment.length
+  const character = direction === -1 ? Array.from(text.slice(0, caret)).at(-1) : Array.from(text.slice(caret))[0]
+  return caret + direction * (character?.length ?? 0)
+}
 
 function preserveCase(word: string, replacement: string) {
   if (word === word.toUpperCase()) return replacement.toUpperCase()
