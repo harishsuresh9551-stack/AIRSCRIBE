@@ -25,6 +25,7 @@ export interface Preferences {
   cameraId: string
   bounds: Bounds
   pinch: number
+  pinchRelease: number | null
   tool: Tool
   color: string
   width: number
@@ -45,6 +46,7 @@ export const defaults: Preferences = {
   cameraId: '',
   bounds: defaultBounds,
   pinch: 0.31,
+  pinchRelease: null,
   tool: 'pen',
   color: '#ffed1a',
   width: 6,

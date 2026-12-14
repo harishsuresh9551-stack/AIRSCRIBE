@@ -105,6 +105,8 @@ input[type=range] { accent-color: #a38bf8; cursor: ew-resize; }
 .capture-card strong, .capture-card span { display: block; }
 .capture-card strong { font-size: 13px; }
 .capture-card span { color: #a9b8d9; font-size: 11px; margin-top: 3px; }
+.calibration-progress { flex: 1; }
+.calibration-progress progress { display: block; width: 100%; height: 7px; margin-top: 8px; accent-color: #bc85fa; }
 .test-results { display: grid; gap: 5px; margin: 10px 0; }
 .test-results strong { color: #90edd3; }
 .test-results span { font-size: 11px; color: #acb9d6; }

@@ -31,7 +31,7 @@ The camera shows the standby portrait until you start it. Landmarks appear on th
 - **Typing**. Point at a virtual key, wait for the cursor ring to fill, pinch your thumb and index finger together, then release. Use the onscreen keys or type directly in the text area. Selecting a suggestion inserts it at the caret. Optional autocorrect handles common English typos.
 - **Drawing**. Hold a pinch and move it on the canvas. Release to finish the stroke or shape. In Drawing mode, point first and then hold a fist to open the clear confirmation. Mouse and touch drawing work in every mode. With keyboard focus on the canvas, use the arrow keys to move and Space to start or finish a stroke. Escape cancels the current stroke. Ctrl+Z or ⌘Z undoes and adding Shift redoes. PNG export saves the artwork with transparency.
 - **Control**. Click ordinary workspace controls by pointing and pinching. In Control mode, swipe left or right to change pages and up or down to scroll. Pinch and drag a slider to adjust it. Hold up your index and middle fingers to cycle modes. Hold an open palm to pause, then point to resume.
-- **Calibrate**. Start the camera, open **Calibrate Tracking**, and capture your comfortable upper-left reach, lower-right reach, and closed pinch. Capture each pose with your hand in frame. Preferences and calibration are saved in this browser.
+- **Calibrate**. Start the camera and open **Calibrate Tracking**. Select **Start Auto Calibration**, then hold your upper-left point, lower-right point, and closed pinch as prompted. Each step advances automatically and saves your reach and pinch thresholds in this browser.
 
 ## Tracking and measurements
 

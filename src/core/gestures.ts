@@ -15,6 +15,7 @@ export interface GestureOptions {
   hoverDelay: number
   debounce: number
   pinch: number
+  pinchRelease?: number | null
   bounds: Bounds
   mode: Mode
   aspect?: number
@@ -168,7 +169,8 @@ export class GestureEngine {
     this.cursor = point
     const ratio = pinchRatio(hand, opts.aspect)
     const wasPinching = this.pinching
-    this.pinching = ratio < opts.pinch + (wasPinching || this.press?.confirmed ? 0.13 : 0)
+    const releaseThreshold = opts.pinchRelease ?? opts.pinch + 0.13
+    this.pinching = ratio < (wasPinching || this.press?.confirmed ? releaseThreshold : opts.pinch)
     if (!this.pinching) this.needsRelease = false
     const canClear = opts.mode === 'drawing' && opts.allowClear === true
     const pose = handPose(hand, this.pinching, canClear && !this.press)

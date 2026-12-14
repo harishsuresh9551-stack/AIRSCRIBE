@@ -27,6 +27,7 @@ import {
   useSkeleton,
 } from './components/Tracking'
 import { CapabilityBar, NeonRibbons, OrbitHand, WorkspaceFooter } from './components/WorkspaceChrome'
+import { HandCalibration, type CalibrationProgress } from './core/calibration'
 import {
   GestureEngine,
   handPose,
@@ -61,8 +62,12 @@ type Overlay =
   | { kind: 'help'; gesture?: string }
   | { kind: 'calibrate' | 'test' }
   | { kind: 'confirm'; title: string; action: () => void }
-type Sample = { x: number; y: number; ratio: number; pose: Pose }
-type Capture = { sampleAfter: number; samples: Sample[]; finish: (samples: Sample[]) => void; timer: number }
+type Capture = { sampleAfter: number; samples: Pose[]; finish: (samples: Pose[]) => void; timer: number }
+const calibrationPrompts = {
+  'upper-left': '1. Point to your upper-left reach',
+  'lower-right': '2. Point to your lower-right reach',
+  pinch: '3. Hold your thumb and index together',
+}
 const gestureTrials = [
   'point',
   'pinch',
@@ -91,7 +96,6 @@ const poseNames: Record<Pose, string> = {
 }
 
 const readPage = (): Page => navigation.find(({ id }) => location.hash === `#${id}`)?.id ?? 'dashboard'
-const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
 function viewport(point: Point) {
   return { x: point.x * (window.innerWidth - 1), y: point.y * (window.innerHeight - 1) }
@@ -141,15 +145,16 @@ export default function App() {
   const [toast, setToast] = useState('')
   const [wpm, setWpm] = useState<number | null>(null)
   const [captureBusy, setCaptureBusy] = useState(false)
-  const [calibration, setCalibration] = useState<Sample[]>([])
+  const [calibration, setCalibration] = useState<CalibrationProgress | null>(null)
   const [trials, setTrials] = useState<(Pose | 'missing')[]>([])
-  const [captureError, setCaptureError] = useState('')
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   const cursor = useRef<HTMLDivElement>(null)
   const skeleton = useRef<HTMLCanvasElement>(null)
   const latestSkeleton = useRef<{ hands: Landmark[][]; aspect: number } | null>(null)
   const capture = useRef<Capture | null>(null)
+  const autoCalibration = useRef<HandCalibration | null>(null)
+  const lastCalibrationProgress = useRef<CalibrationProgress | null>(null)
   const toastTimer = useRef(0)
   const typing = useRef<{ time: number; chars: number }[]>([])
   const engine = useRef(new GestureEngine())
@@ -312,12 +317,29 @@ export default function App() {
     paintHand(skeleton.current, hands, frame.aspect)
     const now = performance.now()
     lastTrackingFrame.current = now
+    if (autoCalibration.current) {
+      const hand = selected?.landmarks
+      const ratio = hand ? pinchRatio(hand, frame.aspect) : 0
+      const result = autoCalibration.current.update(
+        hand && selected ? { x: 1 - hand[8].x, y: hand[8].y, ratio, pose: handPose(hand, false), hand: selected.hand } : null,
+        now,
+      )
+      if (result.settings) {
+        update(result.settings)
+        closeOverlay()
+        notify('Tracking calibration saved.')
+      } else if (lastCalibrationProgress.current?.step !== result.step || lastCalibrationProgress.current.progress !== result.progress) {
+        lastCalibrationProgress.current = result
+        setCalibration(result)
+      }
+      return selected
+    }
     const sample = capture.current
     if (sample) {
       if (selected && now >= sample.sampleAfter) {
         const hand = selected.landmarks
         const ratio = pinchRatio(hand, frame.aspect)
-        sample.samples.push({ x: 1 - hand[8].x, y: hand[8].y, ratio, pose: handPose(hand, ratio < opts.pinch) })
+        sample.samples.push(handPose(hand, ratio < opts.pinch))
       }
       return selected
     }
@@ -357,6 +379,7 @@ export default function App() {
 
   const resetTracking = () => {
     clearGesture()
+    stopCalibration()
     pausedRef.current = false
     setPaused(false)
     priorHand.current = undefined
@@ -420,12 +443,10 @@ export default function App() {
     if (capture.current) window.clearTimeout(capture.current.timer)
     capture.current = null
     setCaptureBusy(false)
-    setCaptureError('')
+    stopCalibration()
     setOverlay(null)
   }
   const show = (kind: 'help' | 'calibrate' | 'test', gesture?: string) => {
-    setCaptureError('')
-    if (kind === 'calibrate') setCalibration([])
     if (kind === 'test') setTrials([])
     if (kind === 'help') setOverlay({ kind, gesture })
     else setOverlay({ kind })
@@ -446,7 +467,6 @@ export default function App() {
     if (capture.current || camera.status !== 'live') return
     clearGesture()
     setCaptureBusy(true)
-    setCaptureError('')
     const sample: Capture = { sampleAfter: performance.now() + duration - 650, finish, samples: [], timer: 0 }
     sample.timer = window.setTimeout(() => {
       capture.current = null
@@ -456,44 +476,26 @@ export default function App() {
     capture.current = sample
   }
 
-  const recordCalibration = () =>
-    samplePose(2200, (samples) => {
-      const correct = samples.filter(
-        (sample) =>
-          sample.pose === (calibration.length === 2 ? 'pinch' : 'point') ||
-          (calibration.length === 2 && sample.ratio < 0.46),
-      )
-      if (correct.length < 4 || correct.length < samples.length * 0.65) {
-        setCaptureError('Hold the requested position steadily and keep your hand in view, then try again.')
-        return
-      }
-      const result = {
-        x: median(correct.map((item) => item.x)),
-        y: median(correct.map((item) => item.y)),
-        ratio: median(correct.map((item) => item.ratio)),
-        pose: correct[0].pose,
-      }
-      if (calibration.length === 0) setCalibration([result])
-      else if (calibration.length === 1) {
-        const first = calibration[0]
-        if (result.x - first.x < 0.16 || result.y - first.y < 0.16)
-          setCaptureError('Choose a lower-right point farther from the upper-left position.')
-        else setCalibration([...calibration, result])
-      } else {
-        const [first, last] = calibration
-        update({
-          bounds: { left: first.x, right: last.x, top: first.y, bottom: last.y },
-          pinch: Math.max(0.18, Math.min(0.42, result.ratio + 0.12)),
-        })
-        closeOverlay()
-        notify('Tracking calibration saved.')
-      }
-    })
+  const stopCalibration = () => {
+    autoCalibration.current = null
+    lastCalibrationProgress.current = null
+    setCalibration(null)
+  }
+
+  const startCalibration = () => {
+    if (camera.status !== 'live' || autoCalibration.current) return
+    clearGesture()
+    const session = new HandCalibration()
+    autoCalibration.current = session
+    const initial = session.update(null, performance.now())
+    lastCalibrationProgress.current = initial
+    setCalibration(initial)
+  }
 
   const runTrial = () =>
     samplePose(2100, (samples) => {
       const counts = new Map<Pose, number>()
-      for (const { pose } of samples) counts.set(pose, (counts.get(pose) ?? 0) + 1)
+      for (const pose of samples) counts.set(pose, (counts.get(pose) ?? 0) + 1)
       const majority = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
       setTrials((prior) => [...prior, samples.length >= 4 && majority ? majority : 'missing'])
     })
@@ -722,40 +724,24 @@ export default function App() {
       )}
       {overlay?.kind === 'calibrate' && (
         <Dialog key="calibrate" title="Calibrate Tracking" close={closeOverlay}>
-          <p>
-            Set a comfortable reach and pinch threshold. After starting each capture, move into position and hold
-            it for about two seconds.
-          </p>
+          <p>Use the same hand for all three poses. Hold each pose steady until AIRSCRIBE advances.</p>
           <div className="capture-card">
             <Crosshair />
-            <div>
-              <strong>
-                {
-                  [
-                    '1. Point to your upper-left reach',
-                    '2. Point to your lower-right reach',
-                    '3. Hold your thumb and index together',
-                  ][calibration.length]
-                }
-              </strong>
-              <span aria-live="polite">
-                {captureBusy ? 'Capturing… hold your position' : 'Keep your hand visible to the camera.'}
-              </span>
+            <div className="calibration-progress">
+              <strong aria-live="polite">{calibration ? calibrationPrompts[calibration.step] : 'Automatic reach and pinch calibration'}</strong>
+              {calibration
+                ? <progress aria-label="Current pose progress" value={calibration.progress} max={100} />
+                : <span>Position yourself comfortably in view of the camera.</span>}
             </div>
           </div>
-          {captureError && (
-            <p className="camera-error" role="alert">
-              {captureError}
-            </p>
-          )}
           {camera.status !== 'live' && <p>Start the camera on the dashboard to calibrate.</p>}
           <div className="dialog-actions">
             <button
               type="button"
               className="subtle-button"
-              disabled={captureBusy}
+              disabled={Boolean(calibration)}
               onClick={() => {
-                update({ bounds: defaultBounds, pinch: defaults.pinch })
+                update({ bounds: defaultBounds, pinch: defaults.pinch, pinchRelease: defaults.pinchRelease })
                 closeOverlay()
                 notify('Calibration reset.')
               }}
@@ -765,10 +751,10 @@ export default function App() {
             <button
               type="button"
               className="primary-button"
-              disabled={captureBusy || camera.status !== 'live'}
-              onClick={recordCalibration}
+              disabled={camera.status !== 'live'}
+              onClick={calibration ? stopCalibration : startCalibration}
             >
-              Capture
+              {calibration ? 'Cancel Calibration' : 'Start Auto Calibration'}
             </button>
           </div>
         </Dialog>
