@@ -388,6 +388,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
         </div>
         <button
           type="button"
+          id="clear-canvas"
           className="subtle-button danger-hover"
           disabled={!strokes.length}
           onClick={() =>

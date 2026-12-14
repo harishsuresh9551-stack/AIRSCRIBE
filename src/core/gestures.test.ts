@@ -4,6 +4,7 @@ import {
   OneEuroFilter,
   handPose,
   pinchRatio,
+  type GestureOptions,
   type Landmark,
   type Point,
   type Target,
@@ -22,7 +23,7 @@ function landmarks({
   yOffset = 0,
   scale = 1,
 }: {
-  pose?: 'point' | 'two' | 'palm'
+  pose?: 'point' | 'two' | 'palm' | 'fist'
   ratio?: number
   x?: number
   yOffset?: number
@@ -33,12 +34,13 @@ function landmarks({
   const bases = [0.42, 0.52, 0.61, 0.69]
   bases.forEach((base, index) => {
     const start = 5 + index * 4
-    const extended = index === 0 || pose === 'palm' || (index === 1 && pose === 'two')
+    const extended = pose !== 'fist' && (index === 0 || pose === 'palm' || (index === 1 && pose === 'two'))
     for (let joint = 0; joint < 4; joint++)
       hand[start + joint] = { x: base, y: extended ? 0.57 - joint * 0.085 : [0.57, 0.49, 0.54, 0.59][joint], z: 0 }
   })
   const palm = (Math.hypot(0.02, 0.26) + 0.27) / 2
   hand[4] = { ...hand[8], x: hand[8].x + (ratio ?? 0.85) * palm }
+  if (pose === 'fist') hand[4] = { x: 0.46, y: 0.56, z: 0 }
   return hand.map((point) => ({
     x: 1 - x + (point.x - hand[8].x) * scale,
     y: 0.5 + (point.y - 0.5) * scale + yOffset,
@@ -46,7 +48,7 @@ function landmarks({
   }))
 }
 
-function runner(target = (_: Point): Target | null => key, patch: Partial<typeof defaults> = {}) {
+function runner(target = (_: Point): Target | null => key, patch: Partial<GestureOptions> = {}) {
   const engine = new GestureEngine()
   const run = (time: number, hand: Landmark[] | null = landmarks()) =>
     engine.update(hand, time, { ...defaults, ...patch, bounds }, target)
@@ -63,6 +65,7 @@ describe('landmark geometry', () => {
   it('distinguishes pointing, two fingers, an open palm and a pinch', () => {
     for (const pose of ['point', 'two', 'palm'] as const) expect(handPose(landmarks({ pose }), false)).toBe(pose)
     expect(handPose(landmarks({ ratio: 0.1 }), true)).toBe('pinch')
+    expect(handPose(landmarks({ pose: 'fist' }), true)).toBe('fist')
   })
   it('smooths jitter and responds faster to deliberate motion', () => {
     const small = new OneEuroFilter(),
@@ -166,6 +169,40 @@ describe('gesture state transitions', () => {
     for (const time of [0, 150, 300, 450]) expect(run(time, two).actions).toEqual([])
     expect(run(560, two).actions).toEqual([{ type: 'mode' }])
     expect(run(700, two).actions).toEqual([])
+  })
+  it('requests a single clear after a steady point and a deliberate fist hold', () => {
+    const { run, settle } = runner(() => canvas, { mode: 'drawing', allowClear: true })
+    settle()
+    const fist = landmarks({ pose: 'fist' })
+    for (const time of [180, 350, 520, 690, 860]) expect(run(time, fist).actions).toEqual([])
+    expect(run(1020, fist)).toMatchObject({ actions: [], progress: 840 / 850 })
+    expect(run(1050, fist).actions).toEqual([{ type: 'request-clear' }])
+    expect(run(1210, fist).actions).toEqual([])
+  })
+  it('ignores fists outside Drawing mode, with a modal open, and after hand loss until a new point', () => {
+    const fist = landmarks({ pose: 'fist' })
+    for (const settings of [
+      { mode: 'control', allowClear: true },
+      { mode: 'drawing', allowClear: false },
+    ] as const) {
+      const { run, settle } = runner(() => canvas, settings)
+      settle()
+      for (const time of [180, 350, 520, 690, 860, 1050]) expect(run(time, fist).actions).toEqual([])
+    }
+    const { run, settle } = runner(() => canvas, { mode: 'drawing', allowClear: true })
+    settle()
+    run(175, null)
+    for (const time of [180, 350, 520, 690, 860, 1050]) expect(run(time, fist).actions).toEqual([])
+  })
+  it('keeps a locked drawing pinch active even when a compact pose resembles a fist', () => {
+    const { run, settle } = runner(() => canvas, { mode: 'drawing', allowClear: true })
+    settle()
+    const start = run(175, landmarks({ ratio: 0.2 }))
+    expect(start.actions[0]?.type).toBe('dragstart')
+    const fist = landmarks({ pose: 'fist' })
+    const continued = [280, 455, 630, 805, 980, 1155].flatMap((time) => run(time, fist).actions)
+    expect(continued.map(({ type }) => type)).toEqual(Array(6).fill('dragmove'))
+    expect(run(1190).actions[0]?.type).toBe('dragend')
   })
   it('reports fast directional swipes only in Control mode', () => {
     for (const mode of ['control', 'typing'] as const) {

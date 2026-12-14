@@ -10,6 +10,7 @@ import {
   Fingerprint,
   Gauge,
   Hand,
+  HandFist,
   Keyboard,
   MousePointer2,
   Move,
@@ -294,15 +295,21 @@ export const gestureGuide = [
   { title: 'Pinch', subtitle: 'Select a key or button', icon: Fingerprint, color: 'violet' },
   { title: 'Pinch & Drag', subtitle: 'Draw or adjust a slider', icon: Move, color: 'blue' },
   { title: 'Open Palm', subtitle: 'Pause gesture input', icon: Hand, color: 'pink' },
+  {
+    title: 'Fist',
+    subtitle: 'In Drawing mode, point first, then hold a fist to open the clear confirmation.',
+    icon: HandFist,
+    color: 'violet',
+  },
   { title: 'Two Fingers', subtitle: 'Hold to switch modes', icon: ArrowLeftRight, color: 'green' },
   { title: 'Swipe', subtitle: 'Navigate in Control mode', icon: Zap, color: 'amber' },
 ]
 
-export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
+export function GestureLibrary({ onHelp }: { onHelp: (gesture?: string) => void }) {
   const quickActions = [
     { title: 'Pinch', detail: 'Select', icon: Fingerprint },
     { title: 'Open Palm', detail: 'Pause', icon: Hand },
-    { title: 'Index Point', detail: 'Aim', icon: MousePointer2 },
+    { title: 'Fist', detail: 'Clear', icon: HandFist },
     { title: 'Two Fingers', detail: 'Mode', icon: Move },
     { title: 'Swipe', detail: 'Back/Next', icon: ArrowLeftRight },
   ]
@@ -322,7 +329,7 @@ export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
           type="button"
           title="Gesture help"
           aria-label="Gesture help"
-          onClick={onHelp}
+          onClick={() => onHelp()}
         >
           <span>Quick Actions</span>
           <CircleHelp />
@@ -334,7 +341,7 @@ export function GestureLibrary({ onHelp }: { onHelp: () => void }) {
             type="button"
             className="gesture-tile"
             key={title}
-            onClick={onHelp}
+            onClick={() => onHelp(title)}
             aria-label={`${title} gesture help`}
           >
             <Icon />

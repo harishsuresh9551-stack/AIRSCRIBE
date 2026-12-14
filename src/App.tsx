@@ -57,7 +57,10 @@ const navigation = [
   { id: 'about', label: 'About', icon: Info },
 ] as const
 type Page = (typeof navigation)[number]['id']
-type Overlay = { kind: 'help' | 'calibrate' | 'test' } | { kind: 'confirm'; title: string; action: () => void }
+type Overlay =
+  | { kind: 'help'; gesture?: string }
+  | { kind: 'calibrate' | 'test' }
+  | { kind: 'confirm'; title: string; action: () => void }
 type Sample = { x: number; y: number; ratio: number; pose: Pose }
 type Capture = { sampleAfter: number; samples: Sample[]; finish: (samples: Sample[]) => void; timer: number }
 const gestureTrials = [
@@ -65,20 +68,25 @@ const gestureTrials = [
   'pinch',
   'palm',
   'two',
+  'fist',
   'pinch',
   'two',
   'point',
   'palm',
+  'fist',
   'two',
   'palm',
   'pinch',
   'point',
+  'fist',
 ] as const
+const testedPoses = ['point', 'pinch', 'palm', 'two', 'fist'] as const
 const poseNames: Record<Pose, string> = {
   point: 'Index Point',
   pinch: 'Pinch',
   palm: 'Open Palm',
   two: 'Two Fingers',
+  fist: 'Fist',
   neutral: 'Other pose',
 }
 
@@ -186,6 +194,16 @@ export default function App() {
   }
 
   const dispatch = (action: GestureAction) => {
+    if (action.type === 'request-clear') {
+      if (
+        !state.current.overlay &&
+        state.current.page === 'dashboard' &&
+        state.current.preferences.mode === 'drawing'
+      ) {
+        document.querySelector<HTMLButtonElement>('#clear-canvas:not(:disabled)')?.click()
+      }
+      return
+    }
     if (action.type === 'mode') {
       if (!state.current.overlay) {
         const mode = modes[(modes.indexOf(state.current.preferences.mode) + 1) % modes.length]
@@ -298,7 +316,12 @@ export default function App() {
       }
       return selected
     }
-    const result = engine.current.update(selected?.landmarks ?? null, now, { ...opts, aspect: frame.aspect }, hit)
+    const result = engine.current.update(
+      selected?.landmarks ?? null,
+      now,
+      { ...opts, aspect: frame.aspect, allowClear: state.current.page === 'dashboard' && !state.current.overlay },
+      hit,
+    )
     if (pausedRef.current !== result.paused) {
       pausedRef.current = result.paused
       setPaused(result.paused)
@@ -375,7 +398,7 @@ export default function App() {
 
   useEffect(() => {
     clearGesture()
-  }, [page, preferences.mode, preferences.hand, overlay?.kind])
+  }, [page, preferences.hand, overlay?.kind])
 
   const fullScreen = async () => {
     try {
@@ -393,11 +416,12 @@ export default function App() {
     setCaptureError('')
     setOverlay(null)
   }
-  const show = (kind: 'help' | 'calibrate' | 'test') => {
+  const show = (kind: 'help' | 'calibrate' | 'test', gesture?: string) => {
     setCaptureError('')
     if (kind === 'calibrate') setCalibration([])
     if (kind === 'test') setTrials([])
-    setOverlay({ kind })
+    if (kind === 'help') setOverlay({ kind, gesture })
+    else setOverlay({ kind })
   }
   const confirm = (title: string, action: () => void) => setOverlay({ kind: 'confirm', title, action })
   const onCamera = (id: string) => {
@@ -405,7 +429,11 @@ export default function App() {
     update({ cameraId: id })
     if (camera.status === 'live' || camera.status === 'starting') void camera.start(id)
   }
-  const switchMode = (mode: Mode) => update({ mode })
+  const switchMode = (mode: Mode) => {
+    if (mode === preferences.mode) return
+    clearGesture()
+    update({ mode })
+  }
 
   const samplePose = (duration: number, finish: Capture['finish']) => {
     if (capture.current || camera.status !== 'live') return
@@ -614,7 +642,7 @@ export default function App() {
                     ))}
                   </div>
                 </section>
-                <GestureLibrary onHelp={() => show('help')} />
+                <GestureLibrary onHelp={(gesture) => show('help', gesture)} />
                 <SystemPanel stats={camera.stats} wpm={wpm} onTest={() => show('test')} />
                 <BrushSettings preferences={preferences} setPreferences={update} />
               </div>
@@ -659,7 +687,10 @@ export default function App() {
         <Dialog key="help" title="Gesture Guide" close={closeOverlay}>
           <div className="guide-dialog">
             {gestureGuide.map(({ title, subtitle, icon: Icon, color }) => (
-              <div className="gesture-row" key={title}>
+              <div
+                className={`gesture-row ${overlay.gesture === title ? 'gesture-guide-selected' : ''}`}
+                key={title}
+              >
                 <span className={`gesture-icon ${color}`}>
                   <Icon />
                 </span>
@@ -738,8 +769,8 @@ export default function App() {
       {overlay?.kind === 'test' && (
         <Dialog key="test" title="Gesture Accuracy Test" close={closeOverlay}>
           <p>
-            Compare AIRSCRIBE’s detected pose with the requested pose over 12 labelled trials. Each trial checks
-            the pose held during the final part of its capture window.
+            Compare AIRSCRIBE’s detected pose with the requested pose over {gestureTrials.length} labelled trials.
+            Each trial checks the pose held during the final part of its capture window.
           </p>
           {trials.length < gestureTrials.length ? (
             <div className="capture-card">
@@ -765,7 +796,7 @@ export default function App() {
               <span>
                 {trials.filter((result) => result === 'missing').length} trials without enough visible hand frames
               </span>
-              {(['point', 'pinch', 'palm', 'two'] as const).map((pose) => (
+              {testedPoses.map((pose) => (
                 <div key={pose}>
                   <span>{poseNames[pose]}</span>
                   <span>

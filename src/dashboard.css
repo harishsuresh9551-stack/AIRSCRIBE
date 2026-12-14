@@ -345,6 +345,8 @@ body {
 .gesture-row strong, .gesture-row small { display: block; }
 .gesture-row strong { color: #e1e7f8; font-size: 11px; font-weight: 650; }
 .gesture-row small { color: #a0aec9; font-size: 9px; margin-top: 3px; }
+.gesture-guide-selected { padding-inline: 6px; border-radius: 7px; border-color: #c182ff; background: #39235f; }
+.gesture-cursor[data-pose='fist'] span { border-color: #ffbfef; box-shadow: 0 0 13px #ee62ed; }
 
 .system-panel { gap: clamp(3px, .5vh, 7px); }
 .system-panel .panel-heading { margin-bottom: 0; }
