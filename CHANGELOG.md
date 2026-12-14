@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added the fullscreen Transparent AR Webcam Workspace with a transparent drawing canvas layered directly over the live camera feed, floating translucent virtual keyboard, colour palette, drawing toolbar, local artwork save, and transparent PNG export.
+- Added Manual Calibration alongside Auto Calibration (live pinch ratio gauge, reach bounds preview, pinch/open quick captures, mirror webcam toggle, and left/right handedness controls) plus hands-free Auto-Run for the 15-pose Gesture Accuracy Test.
+- Improved gesture precision with GPU-first worker initialization, monotonic MediaPipe timestamps, downscaled frame bitmaps for high-res cameras, pre-pinch target lock hysteresis, smart target snapping, and 1:1 AR fingertip coordinate mapping.
+- Configured Vite for `/AIRSCRIBE/` and added the GitHub Actions deployment workflow for GitHub Pages.
 - Reduced cursor jitter and required stable pinch closure and release before activating a key or drawing tool.
 - Kept fingertip tracking on the selected hand across frames and made virtual caret controls respect composed characters.
 - Smoothed ink paths, made the highlighter opacity consistent, and based rainbow color changes on distance travelled.
