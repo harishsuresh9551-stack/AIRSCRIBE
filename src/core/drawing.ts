@@ -78,13 +78,47 @@ function paintNeon(context: CanvasRenderingContext2D, stroke: Stroke, width: num
   context.fillRect(x - size * 3, y - size * 3, size * 6, size * 6)
 }
 
-export function paint(
-  context: CanvasRenderingContext2D,
-  stroke: Stroke,
-  width: number,
-  height: number,
-  segment?: number,
-) {
+function paintFreehand(context: CanvasRenderingContext2D, stroke: Stroke, width: number, height: number) {
+  const { points, tool } = stroke
+  const first = points[0]
+  const rainbow = tool === 'rainbow'
+  let hue = first.x * 360
+  const rainbowColor = (angle: number) => `hsl(${angle % 360} 95% 65%)`
+
+  context.beginPath()
+  if (points.length === 1) {
+    if (rainbow) context.fillStyle = rainbowColor(hue)
+    context.arc(first.x * width, first.y * height, context.lineWidth / 2, 0, Math.PI * 2)
+    context.fill()
+    return
+  }
+
+  let from = { x: first.x * width, y: first.y * height }
+  context.moveTo(from.x, from.y)
+  for (let index = 1; index < points.length; index++) {
+    const point = points[index]
+    const next = points[index + 1] ?? point
+    const to = { x: (point.x + next.x) * width / 2, y: (point.y + next.y) * height / 2 }
+    if (rainbow) {
+      const length = Math.hypot(to.x - from.x, to.y - from.y)
+      if (length > 0.001) {
+        const gradient = context.createLinearGradient(from.x, from.y, to.x, to.y)
+        gradient.addColorStop(0, rainbowColor(hue))
+        hue += length * 1.4
+        gradient.addColorStop(1, rainbowColor(hue))
+        context.strokeStyle = gradient
+      } else context.strokeStyle = rainbowColor(hue)
+      context.beginPath()
+      context.moveTo(from.x, from.y)
+    }
+    context.quadraticCurveTo(point.x * width, point.y * height, to.x, to.y)
+    if (rainbow) context.stroke()
+    from = to
+  }
+  if (!rainbow) context.stroke()
+}
+
+export function paint(context: CanvasRenderingContext2D, stroke: Stroke, width: number, height: number) {
   const { tool, points, color } = stroke
   const first = points[0]
   if (!first) return
@@ -101,25 +135,8 @@ export function paint(
   context.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
   context.strokeStyle = color
   context.fillStyle = color
-  const drawSegment = (index: number) => {
-    const from = points[Math.max(0, index - 1)],
-      to = points[index]
-    if (!to) return
-    if (tool === 'rainbow')
-      context.strokeStyle = context.fillStyle = `hsl(${(index * 13 + first.x * 360) % 360}, 95%, 65%)`
-    context.beginPath()
-    if (!index) {
-      context.arc(to.x * width, to.y * height, context.lineWidth / 2, 0, Math.PI * 2)
-      context.fill()
-    } else {
-      context.moveTo(from.x * width, from.y * height)
-      context.lineTo(to.x * width, to.y * height)
-      context.stroke()
-    }
-  }
   if (!shapes.includes(tool)) {
-    if (segment === undefined) points.forEach((_, index) => drawSegment(index))
-    else drawSegment(segment)
+    paintFreehand(context, stroke, width, height)
     context.restore()
     return
   }

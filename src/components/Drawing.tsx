@@ -50,6 +50,7 @@ const shapeTools: { tool: Tool; label: string; icon: LucideIcon }[] = [
 
 export type CanvasHistory = { entries: Stroke[][]; index: number }
 type StrokeSource = 'pointer' | 'keyboard' | 'gesture'
+type CommittedInk = { canvas: HTMLCanvasElement; width: number; height: number; strokes: Stroke[] }
 export function initialCanvas(): CanvasHistory {
   return { entries: [[], [rainbowSample()]], index: 1 }
 }
@@ -65,6 +66,8 @@ interface Props {
 
 export function DrawingPanel({ preferences, setPreferences, history, setHistory, confirm, notify }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const committed = useRef<CommittedInk | null>(null)
+  const pendingPaint = useRef(0)
   const stroke = useRef<Stroke | null>(null)
   const strokeSource = useRef<StrokeSource | null>(null)
   const pointer = useRef<number | null>(null)
@@ -88,24 +91,53 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
       canvas.height = Math.round(height * scale)
     }
     context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
-    return { context, width, height }
+    return { canvas, context, width, height }
   }
 
   const redraw = () => {
     const bounds = surface()
     if (!bounds) return
-    const { context, width, height } = bounds
-    context.clearRect(0, 0, width, height)
+    const { canvas, context, width, height } = bounds
     const { history } = callbacks.current
-    history.entries[history.index].forEach((item) => paint(context, item, width, height))
+    const strokes = history.entries[history.index]
+    const cache = committed.current
+    const sameSize = cache?.width === width && cache.height === height && cache.canvas.width === canvas.width && cache.canvas.height === canvas.height
+    const layer = cache?.canvas ?? document.createElement('canvas')
+    if (!sameSize) {
+      layer.width = canvas.width
+      layer.height = canvas.height
+    }
+    if (!sameSize || cache.strokes !== strokes) {
+      const layerContext = layer.getContext('2d')
+      if (!layerContext) return
+      layerContext.setTransform(layer.width / width, 0, 0, layer.height / height, 0, 0)
+      const appended = sameSize && cache.strokes.length < strokes.length && cache.strokes.every((item, index) => item === strokes[index])
+      if (!appended) layerContext.clearRect(0, 0, width, height)
+      const start = appended ? cache.strokes.length : 0
+      for (let index = start; index < strokes.length; index++) paint(layerContext, strokes[index], width, height)
+      committed.current = { canvas: layer, width, height, strokes }
+    }
+    context.clearRect(0, 0, width, height)
+    context.drawImage(layer, 0, 0, width, height)
     if (stroke.current) paint(context, stroke.current, width, height)
+  }
+
+  const schedulePaint = () => {
+    if (pendingPaint.current) return
+    pendingPaint.current = requestAnimationFrame(() => {
+      pendingPaint.current = 0
+      redraw()
+    })
   }
 
   useEffect(redraw, [strokes])
   useEffect(() => {
     const observer = new ResizeObserver(redraw)
     if (canvasRef.current) observer.observe(canvasRef.current)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(pendingPaint.current)
+    }
   }, [])
 
   const begin = (point: Point, source: StrokeSource) => {
@@ -114,7 +146,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     stroke.current = { tool, color, width, points: [point] }
     strokeSource.current = source
     setActive(true)
-    redraw()
+    schedulePaint()
   }
 
   const move = (point: Point) => {
@@ -122,14 +154,9 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     if (!item) return
     const last = item.points.at(-1)!
     if (Math.hypot(last.x - point.x, last.y - point.y) < 0.001) return
-    if (shapes.includes(item.tool)) {
-      item.points[1] = point
-      redraw()
-    } else {
-      item.points.push(point)
-      const bounds = surface()
-      if (bounds) paint(bounds.context, item, bounds.width, bounds.height, item.points.length - 1)
-    }
+    if (shapes.includes(item.tool)) item.points[1] = point
+    else item.points.push(point)
+    schedulePaint()
   }
 
   const push = (next: (items: Stroke[]) => Stroke[]) =>
@@ -149,8 +176,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
     else push((items) => [...items, item])
   }
 
-  const localPoint = (x: number, y: number) => {
-    const rect = canvasRef.current!.getBoundingClientRect()
+  const localPoint = (x: number, y: number, rect = canvasRef.current!.getBoundingClientRect()) => {
     const limit = (value: number) => Math.min(1, Math.max(0, value))
     return { x: limit((x - rect.left) / rect.width), y: limit((y - rect.top) / rect.height) }
   }
@@ -189,6 +215,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
   const exportPng = () => {
     const canvas = canvasRef.current
     if (!canvas) return
+    redraw()
     canvas.toBlob((blob) => {
       if (!blob) {
         notify('PNG export failed.')
@@ -299,7 +326,12 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             begin(localPoint(event.clientX, event.clientY), 'pointer')
           }}
           onPointerMove={(event) => {
-            if (pointer.current === event.pointerId) move(localPoint(event.clientX, event.clientY))
+            if (pointer.current !== event.pointerId) return
+            const samples = event.nativeEvent.getCoalescedEvents?.()
+            if (samples?.length) {
+              const rect = event.currentTarget.getBoundingClientRect()
+              for (const sample of samples) move(localPoint(sample.clientX, sample.clientY, rect))
+            } else move(localPoint(event.clientX, event.clientY))
           }}
           onPointerUp={(event) => {
             if (pointer.current !== event.pointerId) return
