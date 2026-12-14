@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { watchCameraFrames } from './cameraFrames'
 import type { TrackingFrame } from './vision'
 
 export type CameraState = 'idle' | 'starting' | 'live' | 'error'
 export type TrackingStats = {
   fps: number | null
   latency: number | null
+  inference: number | null
   hands: number
   hand: string | null
   confidence: number | null
@@ -13,6 +15,7 @@ export type TrackingStats = {
 export const emptyStats: TrackingStats = {
   fps: null,
   latency: null,
+  inference: null,
   hands: 0,
   hand: null,
   confidence: null,
@@ -87,27 +90,36 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
 
       let worker: Worker | undefined
       let closeDetector: (() => void) | undefined
-      let stopFrameCallback: (() => void) | undefined
-      let raf = 0
+      let stopFrames: (() => void) | undefined
       let busy = false
-      let lastFrame = -1
-      let lastSubmission = -Infinity
+      let submittedAt = 0
       let watchdog = 0
       let engine = 'Web Worker'
       let published = performance.now()
+      let lastResultAt = published
       let frames = 0
       let latency = 0
+      let inference = 0
       let ready = false
       const receive = (frame: TrackingFrame) => {
-        if (!current()) return
+        if (!current() || document.hidden) return
         const selected = callbacks.current.onFrame(frame)
-        frames++
-        latency += frame.latency
         const now = performance.now()
+        if (now - lastResultAt > 1500) {
+          published = now
+          frames = 0
+          latency = 0
+          inference = 0
+        }
+        lastResultAt = now
+        frames++
+        latency += now - submittedAt
+        inference += frame.latency
         if (now - published >= 750) {
           setStats({
             fps: (frames * 1000) / (now - published),
             latency: latency / frames,
+            inference: inference / frames,
             hands: frame.hands.length,
             hand: selected?.hand ?? null,
             confidence: selected?.score ?? null,
@@ -116,14 +128,14 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
           published = now
           frames = 0
           latency = 0
+          inference = 0
         }
       }
       stopLoop.current = () => {
-        cancelAnimationFrame(raf)
+        stopFrames?.()
         window.clearTimeout(watchdog)
         worker?.terminate()
         closeDetector?.()
-        stopFrameCallback?.()
       }
 
       try {
@@ -158,36 +170,14 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
         const localModel = await hasLocalModel(assets)
         if (!current()) return
 
-        let presentedFrame = -1
-        let lastPresentation = -Infinity
-        const observesFrames = typeof video.requestVideoFrameCallback === 'function'
-        if (observesFrames) {
-          let callbackId = 0
-          const observe: VideoFrameRequestCallback = (time, metadata) => {
-            if (!current()) return
-            presentedFrame = metadata.presentedFrames
-            lastPresentation = time
-            callbackId = video.requestVideoFrameCallback(observe)
-          }
-          callbackId = video.requestVideoFrameCallback(observe)
-          stopFrameCallback = () => video.cancelVideoFrameCallback(callbackId)
-        }
         let detectOnMain: ((time: number) => void) | undefined
-        const tick = (time: number) => {
-          if (!current()) return
-          raf = requestAnimationFrame(tick)
-          // A hidden preview may stop receiving compositor callbacks while its stream is still active.
-          const presenting = observesFrames && time - lastPresentation < 180
-          const frame = presenting ? presentedFrame : video.currentTime
-          if (!ready || busy || video.readyState < 2 || frame === lastFrame) return
-          if (!presenting && time - lastSubmission < 33) return
-          lastFrame = frame
-          lastSubmission = time
+        const submit = (time: number) => {
+          if (!current() || !ready || busy || (!worker && !detectOnMain)) return false
+          submittedAt = performance.now()
           if (detectOnMain) {
             detectOnMain(time)
-            return
+            return true
           }
-          if (!worker) return
           busy = true
           createImageBitmap(video)
             .then((bitmap) => {
@@ -209,11 +199,17 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
             .catch(() => {
               void fallback()
             })
+          return true
         }
         const activate = () => {
           ready = true
           busy = false
           published = performance.now()
+          lastResultAt = published
+          frames = 0
+          latency = 0
+          inference = 0
+          stopFrames ??= watchCameraFrames(video, submit)
           setStatus('live')
         }
         let fallingBack = false
@@ -253,7 +249,6 @@ export function useTracking(onFrame: (frame: TrackingFrame) => HandResultChoice,
             )
           }
         }
-        raf = requestAnimationFrame(tick)
         if (
           typeof Worker !== 'undefined' &&
           typeof OffscreenCanvas !== 'undefined' &&

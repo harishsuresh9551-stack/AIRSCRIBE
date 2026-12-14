@@ -356,6 +356,9 @@ export function SystemPanel({
       unit: 'ms',
       icon: Zap,
       color: 'violet',
+      description: stats.inference === null
+        ? 'Time from submitting a camera frame to updating gesture controls.'
+        : `Frame processing includes ${stats.inference.toFixed(1)} ms of model inference on average.`,
     },
     {
       label: 'Typing speed',
@@ -391,8 +394,8 @@ export function SystemPanel({
         </div>
       </div>
       <div className="metrics">
-        {orderedMetrics.map(({ label, value, unit, icon: Icon, color }) => (
-          <div className="metric" key={label}>
+        {orderedMetrics.map(({ label, value, unit, icon: Icon, color, description }) => (
+          <div className="metric" key={label} title={description}>
             <Icon className={color} />
             <span>{label}</span>
             <strong>

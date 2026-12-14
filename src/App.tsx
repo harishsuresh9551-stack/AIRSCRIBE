@@ -313,8 +313,8 @@ export default function App() {
     )
     priorHand.current = selected
     const hands = opts.skeleton ? frame.hands.map((hand) => hand.landmarks) : []
+    if (hands.length || latestSkeleton.current?.hands.length) paintHand(skeleton.current, hands, frame.aspect)
     latestSkeleton.current = { hands, aspect: frame.aspect }
-    paintHand(skeleton.current, hands, frame.aspect)
     const now = performance.now()
     lastTrackingFrame.current = now
     if (autoCalibration.current) {
