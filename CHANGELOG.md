@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Made the fullscreen live-webcam Transparent AR Workspace the default home screen with top-left `AIRSCRIBE` and top-right `Designed by HARISH SAI KRISHNAN` HUD layout, collapsible analytics & settings drawers, immersive Hide Toolbars mode (`H`), and Dark/Light HUD glassmorphism themes.
+- Added the Neon brush, Arrow shape, custom colour picker, independent eraser thickness, S/M/L/XL gesture thickness presets, Camera Snapshot export (compositing live camera + drawings), and interactive AR text positioning (`Place on AR`).
+- Added Open Palm hold-and-release pause/resume toggle, Two Fingers Drawing/Typing switch, Drawing-mode Swipe Left/Right Undo/Redo, gesture customization options, adjustable toolbar & keyboard transparency/size, and Accessibility Mode (enlarged controls + tremor compensation).
 - Added the fullscreen Transparent AR Webcam Workspace with a transparent drawing canvas layered directly over the live camera feed, floating translucent virtual keyboard, colour palette, drawing toolbar, local artwork save, and transparent PNG export.
 - Added Manual Calibration alongside Auto Calibration (live pinch ratio gauge, reach bounds preview, pinch/open quick captures, mirror webcam toggle, and left/right handedness controls) plus hands-free Auto-Run for the 15-pose Gesture Accuracy Test.
 - Improved gesture precision with GPU-first worker initialization, monotonic MediaPipe timestamps, downscaled frame bitmaps for high-res cameras, pre-pinch target lock hysteresis, smart target snapping, and 1:1 AR fingertip coordinate mapping.
