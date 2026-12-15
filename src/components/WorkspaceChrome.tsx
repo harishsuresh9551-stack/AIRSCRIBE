@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Camera, Crosshair, Hand, Keyboard, Layers, Settings2, X, Zap } from 'lucide-react'
+import { Camera, Crosshair, Eraser, Hand, Layers, Settings2, Zap } from 'lucide-react'
 import type { CameraState } from '../core/useTracking'
 
 export function OrbitHand() {
@@ -74,7 +74,7 @@ export function CapabilityBar({
 }) {
   const links = [
     { label: 'Calibrated Tracking', icon: Crosshair, action: calibrate },
-    { label: 'Smart Key Snapping', icon: Keyboard, action: settings },
+    { label: 'Full-Hand Eraser', icon: Eraser, action: settings },
     { label: 'Gesture Control', icon: Zap, action: guide },
     { label: 'Multi-Mode Interface', icon: Layers, action: chooseMode },
     { label: 'AI Gesture Recognition', icon: Settings2, action: test },
@@ -106,7 +106,7 @@ export function WorkspaceFooter({
       <div className="footer-motto">
         <Hand />
         <span>
-          Type. Draw. Control. <strong>in the Air.</strong>
+          Write. Draw. Erase. <strong>in the Air.</strong>
         </span>
       </div>
       <div className="footer-status">

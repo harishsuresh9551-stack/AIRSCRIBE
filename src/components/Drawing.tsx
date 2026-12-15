@@ -174,33 +174,35 @@ export function useDrawingCanvas({
   }, [redraw])
 
   const begin = useCallback(
-    (point: Point, source: StrokeSource) => {
+    (point: Point, source: StrokeSource, forcedTool?: Tool) => {
       if (stroke.current) return
       const { tool, color, width, eraserWidth } = callbacks.current.preferences
+      const activeTool = forcedTool ?? tool
       stroke.current = {
-        tool,
+        tool: activeTool,
         color,
-        width: tool === 'eraser' ? eraserWidth : width,
+        width: activeTool === 'eraser' ? eraserWidth : width,
         points: [point],
       }
       strokeSource.current = source
       setActive(true)
-      schedulePaint()
+      redraw()
     },
-    [schedulePaint],
+    [redraw],
   )
 
   const move = useCallback(
-    (point: Point) => {
+    (point: Point, immediate = false) => {
       const item = stroke.current
       if (!item) return
       const last = item.points.at(-1)!
-      if (Math.hypot(last.x - point.x, last.y - point.y) < 0.001) return
+      if (Math.hypot(last.x - point.x, last.y - point.y) < 0.0006) return
       if (shapes.includes(item.tool)) item.points[1] = point
       else item.points.push(point)
-      schedulePaint()
+      if (immediate) redraw()
+      else schedulePaint()
     },
-    [schedulePaint],
+    [redraw, schedulePaint],
   )
 
   const push = useCallback(
@@ -240,19 +242,19 @@ export function useDrawingCanvas({
       const { type, x, y } = (event as CustomEvent<{ type: string; x: number; y: number }>).detail
       if (pointer.current !== null || !canvasRef.current) return
       const point = localPoint(x, y)
-      if (type === 'dragstart') {
-        begin(point, 'gesture')
+      if (type === 'dragstart' || type === 'erasestart') {
+        begin(point, 'gesture', type === 'erasestart' ? 'eraser' : undefined)
         return
       }
       if (strokeSource.current !== 'gesture') return
-      if (type === 'dragmove') move(point)
-      if (type === 'dragend') {
-        move(point)
+      if (type === 'dragmove' || type === 'erasemove') move(point, true)
+      if (type === 'dragend' || type === 'eraseend') {
+        move(point, true)
         end()
       }
       if (type === 'cancel') {
         const current = stroke.current
-        const keep = current && !shapes.includes(current.tool) && current.points.length >= 6
+        const keep = current && !shapes.includes(current.tool) && current.points.length >= 2
         end(!keep)
       }
     }
@@ -269,17 +271,6 @@ export function useDrawingCanvas({
     end(true)
     setHistory((previous) => ({ ...previous, index: Math.min(previous.entries.length - 1, previous.index + 1) }))
   }, [end, setHistory])
-
-  const stampText = useCallback(
-    (text: string, point: Point = { x: 0.5, y: 0.36 }) => {
-      const trimmed = text.trim()
-      if (!trimmed) return
-      const { color, width } = callbacks.current.preferences
-      push((items) => [...items, { tool: 'pen', color, width, points: [point], text: trimmed }])
-      notify('Text placed on AR canvas.')
-    },
-    [notify, push],
-  )
 
   const exportPng = useCallback(() => {
     const canvas = canvasRef.current
@@ -429,7 +420,6 @@ export function useDrawingCanvas({
     redo,
     exportPng,
     exportSnapshot,
-    stampText,
     save,
     clear: () => {
       end(true)
@@ -565,7 +555,7 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
             <strong>Make your mark</strong>
             <span>
               {preferences.mode === 'drawing'
-                ? 'Pinch and drag to draw'
+                ? 'Point 1 finger to write, open full hand to erase'
                 : 'Draw with your mouse or switch to Drawing mode'}
             </span>
           </div>
@@ -635,8 +625,8 @@ export function DrawingPanel({ preferences, setPreferences, history, setHistory,
 export function BrushSettings({ preferences, setPreferences }: Pick<Props, 'preferences' | 'setPreferences'>) {
   const isEraser = preferences.tool === 'eraser'
   const currentWidth = isEraser ? preferences.eraserWidth : preferences.width
-  const maxWidth = isEraser ? 48 : 28
-  const minWidth = isEraser ? 2 : 1
+  const maxWidth = isEraser ? 60 : 28
+  const minWidth = isEraser ? 4 : 1
   const setThickness = (value: number) =>
     setPreferences(isEraser ? { eraserWidth: value } : { width: value })
 

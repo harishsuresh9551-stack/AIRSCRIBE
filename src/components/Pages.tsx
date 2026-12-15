@@ -1,8 +1,8 @@
 import {
   ArrowRight,
   Crosshair,
+  Eraser,
   Hand,
-  Keyboard,
   Monitor,
   PenLine,
   Settings2,
@@ -15,22 +15,16 @@ import { defaults, presets, type Preferences } from '../core/preferences'
 
 export const appModes = [
   {
-    id: 'typing',
-    label: 'Typing',
-    icon: Keyboard,
-    description: 'Point to a key, settle, then pinch and release to type.',
-  },
-  {
     id: 'drawing',
     label: 'Drawing',
     icon: PenLine,
-    description: 'Pinch and drag on the canvas to sketch or place shapes.',
+    description: 'Point 1 finger to write immediately, open full hand to erase, 2 fingers to hover, pinch to select tools.',
   },
   {
     id: 'control',
     label: 'Control',
     icon: Monitor,
-    description: 'Point and pinch to navigate, or swipe to change pages and scroll.',
+    description: 'Point and pinch to click controls, or swipe to navigate pages and scroll.',
   },
 ] as const
 
@@ -42,17 +36,17 @@ export function Home({ open, openAr, help }: { open: () => void; openAr: () => v
           <Waves />
         </span>
         <h1>
-          Type. Draw. Control.
+          Write. Draw. Erase.
           <br />
           <em>In the Air.</em>
         </h1>
-        <p>Use your hand as a keyboard, a brush, and a cursor with a webcam and AIRSCRIBE.</p>
+        <p>Write with one finger, erase with your open palm, and control tools directly over live webcam footage.</p>
         <div className="action-row">
-          <button type="button" className="primary-button" onClick={open}>
-            Open Dashboard <ArrowRight />
+          <button type="button" className="primary-button" onClick={openAr}>
+            <Sparkles /> Open AR Canvas <ArrowRight />
           </button>
-          <button type="button" className="subtle-button" onClick={openAr}>
-            <Sparkles /> Launch Transparent AR
+          <button type="button" className="subtle-button" onClick={open}>
+            Classic Dashboard
           </button>
           <button type="button" className="subtle-button" onClick={help}>
             Learn the Gestures
@@ -69,6 +63,13 @@ export function Home({ open, openAr, help }: { open: () => void; openAr: () => v
             <p>{description}</p>
           </section>
         ))}
+        <section className="panel info-card">
+          <span className="panel-icon cyan">
+            <Eraser />
+          </span>
+          <h2>Full-Hand Eraser</h2>
+          <p>Open all fingers over the canvas to erase ink naturally without switching tools manually.</p>
+        </section>
       </div>
     </div>
   )
@@ -112,21 +113,17 @@ export function Settings({
     },
   ] as const
   const toggles = [
-    { key: 'sounds', label: 'Keyboard sounds' },
-    { key: 'autocorrect', label: 'Autocorrect common typos' },
-    { key: 'predictive', label: 'Predictive text suggestions' },
     { key: 'skeleton', label: 'Neon skeleton overlay' },
     { key: 'mirror', label: 'Mirror webcam feed' },
     { key: 'arDirectMapping', label: '1:1 AR fingertip lock' },
     { key: 'accessibility', label: 'Accessibility mode (large targets + tremor filter)' },
-    { key: 'palmPauseEnabled', label: 'Open palm pause / resume gesture' },
     { key: 'fistClearEnabled', label: 'Closed fist clear-canvas gesture' },
   ] as const
   return (
     <div className="subpage">
       <div className="page-heading">
         <h1>Settings</h1>
-        <p>Tune the workspace for your hand and typing style.</p>
+        <p>Tune tracking responsiveness, smoothing, and workspace preferences.</p>
       </div>
       <div className="settings-grid">
         <section className="panel settings-card">
@@ -284,7 +281,7 @@ export function About() {
         <h1>
           <em>AIRSCRIBE</em>
         </h1>
-        <p>Gesture-Based Virtual Typing &amp; Smart Drawing</p>
+        <p>Gesture-Based Smart Air Writing &amp; Erasing</p>
         <strong>Designed by HARISH SAI KRISHNAN</strong>
       </section>
       <div className="page-card-grid">

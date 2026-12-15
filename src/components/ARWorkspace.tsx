@@ -11,7 +11,6 @@ import {
   EyeOff,
   FlipHorizontal2,
   ImageDown,
-  Keyboard as KeyboardIcon,
   LayoutDashboard,
   Maximize,
   Minimize,
@@ -28,17 +27,13 @@ import {
   Square,
   Sun,
   Trash2,
-  Type,
   Undo2,
   Video,
   X,
 } from 'lucide-react'
-import { shapes } from '../core/drawing'
-import type { Point } from '../core/gestures'
 import type { Preferences, SwipeAction, TwoFingerAction } from '../core/preferences'
 import type { CameraState, TrackingStats } from '../core/useTracking'
 import { brushes, colors, shapeTools, useDrawingCanvas, type CanvasHistory } from './Drawing'
-import { KeyboardPanel } from './Keyboard'
 import { appModes } from './Pages'
 import { OrbitHand } from './WorkspaceChrome'
 
@@ -48,7 +43,6 @@ interface ARWorkspaceProps {
   cameraState: CameraState
   cameraError: string
   stats: TrackingStats
-  wpm: number | null
   devices: MediaDeviceInfo[]
   cameraId: string
   onCamera: (id: string) => void
@@ -59,10 +53,6 @@ interface ARWorkspaceProps {
   setPreferences: (patch: Partial<Preferences>) => void
   history: CanvasHistory
   setHistory: React.Dispatch<React.SetStateAction<CanvasHistory>>
-  text: string
-  setText: (text: string) => void
-  onTyped: (amount: number) => void
-  paused: boolean
   isFullscreen: boolean
   onToggleFullscreen: () => void
   onCalibrate: () => void
@@ -78,7 +68,7 @@ const thicknessPresets = [
   ['S', 3],
   ['M', 7],
   ['L', 14],
-  ['XL', 22],
+  ['XL', 24],
 ] as const
 
 export function ARWorkspace({
@@ -87,7 +77,6 @@ export function ARWorkspace({
   cameraState,
   cameraError,
   stats,
-  wpm,
   devices,
   cameraId,
   onCamera,
@@ -98,10 +87,6 @@ export function ARWorkspace({
   setPreferences,
   history,
   setHistory,
-  text,
-  setText,
-  onTyped,
-  paused,
   isFullscreen,
   onToggleFullscreen,
   onCalibrate,
@@ -112,7 +97,7 @@ export function ARWorkspace({
   notify,
   confirm,
 }: ARWorkspaceProps) {
-  const { active, strokes, canvasProps, keyboardCursor, undo, redo, exportPng, exportSnapshot, stampText, save, clear } =
+  const { active, strokes, canvasProps, keyboardCursor, undo, redo, exportPng, exportSnapshot, save, clear } =
     useDrawingCanvas({
       preferences,
       history,
@@ -120,20 +105,17 @@ export function ARWorkspace({
       notify,
       videoRef,
     })
-  const [showKeyboard, setShowKeyboard] = useState(preferences.mode === 'typing')
   const [immersive, setImmersive] = useState(false)
   const [drawer, setDrawer] = useState<'analytics' | 'settings' | null>(null)
-  const [placingText, setPlacingText] = useState(false)
   const [cameraMenu, setCameraMenu] = useState(false)
   const menuWrapRef = useRef<HTMLDivElement>(null)
-  const stageRef = useRef<HTMLDivElement>(null)
   const live = cameraState === 'live'
   const camActive = live || cameraState === 'starting'
   const chosen = devices.find((device) => device.deviceId === cameraId)
   const isEraser = preferences.tool === 'eraser'
   const activeWidth = isEraser ? preferences.eraserWidth : preferences.width
-  const minWidth = isEraser ? 2 : 1
-  const maxWidth = isEraser ? 48 : 28
+  const minWidth = isEraser ? 4 : 1
+  const maxWidth = isEraser ? 60 : 28
 
   const setActiveWidth = (value: number) => {
     const clamped = Math.min(maxWidth, Math.max(minWidth, value))
@@ -146,10 +128,6 @@ export function ARWorkspace({
       watchPreferredVideo()
     }
   }, [watchPreferredVideo, cameraState])
-
-  useEffect(() => {
-    if (preferences.mode === 'typing') setShowKeyboard(true)
-  }, [preferences.mode])
 
   useEffect(() => {
     if (!cameraMenu) return
@@ -179,22 +157,8 @@ export function ARWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const placeAtCanvasCoord = (clientX: number, clientY: number) => {
-    const stage = stageRef.current
-    if (!stage || !placingText) return
-    const rect = stage.getBoundingClientRect()
-    const point: Point = {
-      x: Math.min(0.95, Math.max(0.05, (clientX - rect.left) / Math.max(1, rect.width))),
-      y: Math.min(0.92, Math.max(0.08, (clientY - rect.top) / Math.max(1, rect.height))),
-    }
-    stampText(text, point)
-    setPlacingText(false)
-  }
-
   const hudStyle = {
     '--hud-alpha': preferences.toolbarOpacity,
-    '--kb-alpha': preferences.keyboardOpacity,
-    '--kb-scale': preferences.keyboardScale / 100,
   } as React.CSSProperties
 
   return (
@@ -206,10 +170,7 @@ export function ARWorkspace({
       role="region"
       aria-label="Fullscreen Transparent AR Workspace"
     >
-      <div
-        ref={stageRef}
-        className={`ar-stage ${preferences.arFit === 'contain' ? 'ar-fit-contain' : 'ar-fit-cover'}`}
-      >
+      <div className={`ar-stage ${preferences.arFit === 'contain' ? 'ar-fit-contain' : 'ar-fit-cover'}`}>
         {!camActive && (
           <div className="ar-live-reticle" aria-hidden="true">
             <div className="ar-reticle-ring" />
@@ -223,14 +184,7 @@ export function ARWorkspace({
           className={`ar-video ${camActive ? 'ar-video-live' : ''} ${preferences.mirror ? '' : 'unmirrored'}`}
           aria-label="Live fullscreen AR camera feed"
         />
-        <canvas
-          {...canvasProps}
-          data-placing={placingText ? 'true' : undefined}
-          className={`ar-drawing-canvas ${placingText ? 'ar-canvas-placing' : ''}`}
-          onClick={(event) => {
-            if (placingText) placeAtCanvasCoord(event.clientX, event.clientY)
-          }}
-        />
+        <canvas {...canvasProps} className="ar-drawing-canvas" />
         <span className="canvas-keyboard-cursor" ref={keyboardCursor} aria-hidden="true" />
         <canvas ref={skeletonRef} className="ar-skeleton-canvas" aria-hidden="true" />
       </div>
@@ -255,7 +209,7 @@ export function ARWorkspace({
                 <strong>
                   AIR<span>SCRIBE</span> <em>AR</em>
                 </strong>
-                <span>Type. Draw. Control. In the Air.</span>
+                <span>Write. Draw. Erase. In the Air.</span>
               </div>
             </div>
 
@@ -355,16 +309,6 @@ export function ARWorkspace({
                 </button>
                 <button
                   type="button"
-                  className={`subtle-button ar-chip ${showKeyboard ? 'ar-btn-on' : ''}`}
-                  title="Show or hide transparent virtual keyboard"
-                  aria-pressed={showKeyboard}
-                  onClick={() => setShowKeyboard(!showKeyboard)}
-                >
-                  <KeyboardIcon />
-                  <span>Keyboard</span>
-                </button>
-                <button
-                  type="button"
                   className={`icon-button ${drawer === 'analytics' ? 'ar-btn-on' : ''}`}
                   title="Analytics & Accuracy Panel"
                   aria-label="Analytics Panel"
@@ -395,8 +339,8 @@ export function ARWorkspace({
                 <button
                   type="button"
                   className="icon-button"
-                  title="Beginner Gesture Tutorial"
-                  aria-label="Gesture Tutorial"
+                  title="Gesture Guide"
+                  aria-label="Gesture Guide"
                   onClick={onOpenTutorial}
                 >
                   <CircleHelp />
@@ -439,7 +383,7 @@ export function ARWorkspace({
                 <strong>{cameraError ? 'Camera unavailable' : 'Live Webcam AR Canvas'}</strong>
                 <span>
                   {cameraError ||
-                    'Start your camera for fullscreen hand-tracked air writing, or draw and type directly with mouse/touch.'}
+                    'Start your camera to write instantly with 1 finger and erase with your full open hand.'}
                 </span>
               </div>
               <button type="button" className="primary-button" onClick={startCamera}>
@@ -448,35 +392,13 @@ export function ARWorkspace({
             </div>
           )}
 
-          {placingText && (
-            <div className="ar-hint-pill glass-hud">
-              <Type />
-              <span>Click or tap anywhere on the AR camera canvas to place &ldquo;{text.trim().slice(0, 28)}&rdquo;</span>
-              <button
-                type="button"
-                className="subtle-button"
-                onClick={() => {
-                  stampText(text)
-                  setPlacingText(false)
-                }}
-              >
-                Stamp Center
-              </button>
-              <button type="button" className="icon-button" aria-label="Cancel placing text" onClick={() => setPlacingText(false)}>
-                <X />
-              </button>
-            </div>
-          )}
-
-          {!placingText && !active && !strokes.length && camActive && (
+          {!active && !strokes.length && camActive && (
             <div className="ar-hint-pill glass-hud" aria-hidden="true">
               <PenLine />
               <span>
                 {preferences.mode === 'drawing'
-                  ? 'Pinch and drag anywhere over live video to draw · Swipe L/R to Undo/Redo · Two fingers for Typing'
-                  : preferences.mode === 'typing'
-                    ? 'Point at any key, settle, pinch and release to type · Hold Two Fingers to switch back to Drawing'
-                    : 'Point and pinch any control · Hold Open Palm to pause or resume'}
+                  ? '1 Finger: Write · Full Hand: Erase · 2 Fingers: Hover / Swipe L-R Undo-Redo · Pinch: Select Controls'
+                  : 'Point & pinch any control · Hold 2 Fingers to switch back to Drawing'}
               </span>
             </div>
           )}
@@ -577,7 +499,7 @@ export function ARWorkspace({
               <button
                 type="button"
                 className="icon-button ar-action-btn"
-                title="Undo (or Swipe Left)"
+                title="Undo (or 2-finger Swipe Left)"
                 aria-label="Undo"
                 disabled={history.index === 0}
                 onClick={undo}
@@ -588,7 +510,7 @@ export function ARWorkspace({
               <button
                 type="button"
                 className="icon-button ar-action-btn"
-                title="Redo (or Swipe Right)"
+                title="Redo (or 2-finger Swipe Right)"
                 aria-label="Redo"
                 disabled={history.index === history.entries.length - 1}
                 onClick={redo}
@@ -675,7 +597,7 @@ export function ARWorkspace({
               </div>
               <div>
                 <span>Hand</span>
-                <strong>{paused ? 'Paused' : stats.hand ?? 'None'}</strong>
+                <strong>{stats.hand ?? 'None'}</strong>
               </div>
               <div>
                 <span>ID</span>
@@ -714,8 +636,8 @@ export function ARWorkspace({
                     <strong>{stats.inference === null ? '—' : `${stats.inference.toFixed(1)} ms`}</strong>
                   </div>
                   <div>
-                    <span>Typing WPM</span>
-                    <strong>{wpm === null ? '—' : Math.round(wpm)}</strong>
+                    <span>Eraser Size</span>
+                    <strong>{preferences.eraserWidth} px</strong>
                   </div>
                 </div>
                 <div className="ar-stat-row">
@@ -788,30 +710,16 @@ export function ARWorkspace({
                 </label>
                 <label className="ar-setting-slider">
                   <div>
-                    <span>Keyboard Size</span>
-                    <strong>{preferences.keyboardScale}%</strong>
+                    <span>Full-Hand Eraser Size</span>
+                    <strong>{preferences.eraserWidth} px</strong>
                   </div>
                   <input
                     type="range"
-                    min="75"
-                    max="115"
-                    step="5"
-                    value={preferences.keyboardScale}
-                    onChange={(event) => setPreferences({ keyboardScale: +event.target.value })}
-                  />
-                </label>
-                <label className="ar-setting-slider">
-                  <div>
-                    <span>Keyboard Opacity</span>
-                    <strong>{Math.round(preferences.keyboardOpacity * 100)}%</strong>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.2"
-                    max="0.95"
-                    step="0.05"
-                    value={preferences.keyboardOpacity}
-                    onChange={(event) => setPreferences({ keyboardOpacity: +event.target.value })}
+                    min="4"
+                    max="60"
+                    step="2"
+                    value={preferences.eraserWidth}
+                    onChange={(event) => setPreferences({ eraserWidth: +event.target.value })}
                   />
                 </label>
                 <label className="ar-setting-slider">
@@ -844,19 +752,18 @@ export function ARWorkspace({
                   </div>
                 </div>
                 <div className="ar-setting-row">
-                  <span>Two Fingers Gesture</span>
+                  <span>Two Fingers Hold</span>
                   <select
                     aria-label="Two fingers gesture action"
                     value={preferences.twoFingerAction}
                     onChange={(event) => setPreferences({ twoFingerAction: event.target.value as TwoFingerAction })}
                   >
-                    <option value="toggle-draw-type">Draw / Type</option>
-                    <option value="cycle-all">Cycle All Modes</option>
+                    <option value="toggle-mode">Switch Mode</option>
                     <option value="off">Off</option>
                   </select>
                 </div>
                 <div className="ar-setting-row">
-                  <span>Swipe Gesture</span>
+                  <span>Two Fingers Swipe</span>
                   <select
                     aria-label="Swipe gesture action"
                     value={preferences.swipeAction}
@@ -872,8 +779,6 @@ export function ARWorkspace({
                     [
                       ['accessibility', 'Accessibility (Large + Tremor Filter)'],
                       ['arDirectMapping', '1:1 Fingertip Lock (vs Calibrated)'],
-                      ['sounds', 'Keyboard Sound Feedback'],
-                      ['palmPauseEnabled', 'Open Palm Pause / Resume'],
                       ['fistClearEnabled', 'Closed Fist Clear Prompt'],
                     ] as const
                   ).map(([key, label]) => (
@@ -910,32 +815,6 @@ export function ARWorkspace({
                 </div>
               </div>
             </section>
-          )}
-
-          {showKeyboard && (
-            <div className="ar-keyboard-dock">
-              <KeyboardPanel
-                variant="floating"
-                preferences={preferences}
-                setPreferences={setPreferences}
-                text={text}
-                setText={setText}
-                onTyped={onTyped}
-                notify={notify}
-                confirm={confirm}
-                placingText={placingText}
-                onPlaceText={(value) => {
-                  if (!value.trim()) return
-                  if (placingText) {
-                    stampText(value)
-                    setPlacingText(false)
-                  } else {
-                    setPlacingText(true)
-                    notify('Tap or pinch on the AR canvas to place text, or click Stamp Center.')
-                  }
-                }}
-              />
-            </div>
           )}
         </div>
       )}

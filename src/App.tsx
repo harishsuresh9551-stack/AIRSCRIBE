@@ -12,13 +12,10 @@ import {
   Minimize,
   SlidersHorizontal,
   Sparkles,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react'
 import { ARWorkspace } from './components/ARWorkspace'
 import { BrushSettings, DrawingPanel, initialCanvas } from './components/Drawing'
-import { KeyboardPanel } from './components/Keyboard'
 import { About, appModes, Home, Presets, Settings } from './components/Pages'
 import {
   CameraPanel,
@@ -140,12 +137,10 @@ export default function App() {
   const [preferences, setPreferences] = useState(readPreferences)
   const [page, setPage] = useState(readPage)
   const [overlay, setOverlay] = useState<Overlay | null>(null)
-  const [text, setText] = useState('')
   const [history, setHistory] = useState(initialCanvas)
   const [full, setFull] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [toast, setToast] = useState('')
-  const [wpm, setWpm] = useState<number | null>(null)
   const [captureBusy, setCaptureBusy] = useState(false)
   const [autoRunTest, setAutoRunTest] = useState(false)
   const [calibrationTab, setCalibrationTab] = useState<'auto' | 'manual'>('auto')
@@ -165,7 +160,6 @@ export default function App() {
   const autoTestTimer = useRef(0)
   const savedAccuracyKey = useRef('')
   const toastTimer = useRef(0)
-  const typing = useRef<{ time: number; chars: number }[]>([])
   const engine = useRef(new GestureEngine())
   const highlight = useRef<HTMLElement | null>(null)
   const nextTarget = useRef(0)
@@ -236,12 +230,7 @@ export default function App() {
         const setting = state.current.preferences.twoFingerAction
         if (setting === 'off') return
         const current = state.current.preferences.mode
-        const mode =
-          setting === 'cycle-all'
-            ? modes[(modes.indexOf(current) + 1) % modes.length]
-            : current === 'drawing'
-              ? 'typing'
-              : 'drawing'
+        const mode = modes[(modes.indexOf(current) + 1) % modes.length]
         update({ mode })
         notify(`${mode[0].toUpperCase()}${mode.slice(1)} mode`)
       }
@@ -280,9 +269,7 @@ export default function App() {
     if (!target) return
     const { x, y } = viewport(action.point)
     if (action.type === 'click') {
-      if (target.dataset.placing === 'true') {
-        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
-      } else if (target.matches('textarea, input')) target.focus({ preventScroll: true })
+      if (target.matches('textarea, input')) target.focus({ preventScroll: true })
       else if (!target.matches(':disabled') && target.getClientRects().length) target.click()
     } else if (action.target.kind === 'canvas') {
       target.dispatchEvent(new CustomEvent('airdrag', { detail: { type: action.type, x, y } }))
@@ -305,21 +292,6 @@ export default function App() {
     const dialog = state.current.overlay ? document.querySelector('dialog:modal') : null
     const selector = 'button:not(:disabled), a[href], textarea, input:not(:disabled), [data-gesture="canvas"]'
     let candidate = top?.closest<HTMLElement>(selector)
-    const keyboard = top?.closest('.keys')
-    if (keyboard && state.current.preferences.mode === 'typing' && !candidate) {
-      let nearest = 11
-      for (const key of keyboard.querySelectorAll<HTMLElement>('button:not(:disabled)')) {
-        const rect = key.getBoundingClientRect()
-        const distance = Math.hypot(
-          Math.max(rect.left - x, 0, x - rect.right),
-          Math.max(rect.top - y, 0, y - rect.bottom),
-        )
-        if (distance < nearest) {
-          nearest = distance
-          candidate = key
-        }
-      }
-    }
     const controlZone = top?.closest(
       '.ar-toolbar, .ar-palette, .ar-mode-pills, .ar-size-presets, .brushes, .swatches, .drawing-actions, .mode-switch, .capabilities',
     )
@@ -339,16 +311,11 @@ export default function App() {
     }
     if (!candidate || (dialog && !dialog.contains(candidate))) return null
     const kind =
-      candidate.dataset.gesture === 'key'
-        ? 'key'
-        : candidate.dataset.gesture === 'canvas'
-          ? candidate.dataset.placing === 'true'
-            ? 'button'
-            : 'canvas'
-          : candidate.matches('input[type="range"]')
-            ? 'range'
-            : 'button'
-    if (kind === 'key' && state.current.preferences.mode !== 'typing') return null
+      candidate.dataset.gesture === 'canvas'
+        ? 'canvas'
+        : candidate.matches('input[type="range"]')
+          ? 'range'
+          : 'button'
     if (kind === 'canvas' && state.current.preferences.mode !== 'drawing') return null
     candidate.dataset.airId ??= `air-${++nextTarget.current}`
     return { id: candidate.dataset.airId, kind }
@@ -456,20 +423,19 @@ export default function App() {
     if (!state.current.overlay && modalCursor) modalCursor.hidden = true
     const target = result.target ? elementFor(result.target) : null
     if (node) {
-      const wasVisible = !node.hidden
       node.hidden = !result.point
       if (result.point) {
         const snapRect =
           result.progress === 1 &&
           target &&
-          (result.target?.kind === 'key' ||
-            target.matches('.tool-button, .ar-tool-btn, .ar-swatch, .swatches button, .ar-action-btn'))
+          target.matches('.tool-button, .ar-tool-btn, .ar-swatch, .swatches button, .ar-action-btn')
             ? target.getBoundingClientRect()
             : null
         const point = snapRect ? { x: snapRect.left + snapRect.width / 2, y: snapRect.top + snapRect.height / 2 } : viewport(result.point)
-        if (!result.paused || !wasVisible) node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
+        node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`
         node.style.setProperty('--progress', `${Math.round(result.progress * 100)}%`)
-        node.dataset.pose = result.paused ? 'paused' : result.pose
+        node.style.setProperty('--eraser-size', `${Math.max(28, opts.eraserWidth * 1.55)}px`)
+        node.dataset.pose = result.pose
       }
     }
     if (highlight.current !== target) {
@@ -511,14 +477,6 @@ export default function App() {
         clearGesture()
         lastTrackingFrame.current = 0
       }
-      const entries = typing.current.filter((entry) => now - entry.time <= 60000)
-      typing.current = entries
-      setWpm(
-        entries.length && now - entries.at(-1)!.time < 12000
-          ? ((entries.reduce((sum, entry) => sum + entry.chars, 0) / 5) * 60000) /
-              Math.max(5000, now - entries[0].time)
-          : null,
-      )
     }, 500)
     window.addEventListener('hashchange', onHash)
     document.addEventListener('fullscreenchange', onFullscreen)
@@ -693,8 +651,8 @@ export default function App() {
             </strong>
           </a>
           <div className="header-title">
-            <p>Gesture-Based Virtual Typing &amp; Smart Drawing</p>
-            <span>Type, Write, Draw and Control in the Air using Hand Gestures</span>
+            <p>Gesture-Based Smart Air Writing &amp; Erasing</p>
+            <span>Write with one finger, erase with your open palm, and control in the air</span>
           </div>
           <div className="header-right">
             <span className="developer-credit">
@@ -709,16 +667,6 @@ export default function App() {
             >
               <Sparkles />
               <span>{page === 'ar' ? 'Dashboard' : 'AR Workspace'}</span>
-            </button>
-            <button
-              className="icon-button"
-              type="button"
-              title={preferences.sounds ? 'Mute keyboard sounds' : 'Enable keyboard sounds'}
-              aria-label="Keyboard sounds"
-              aria-pressed={preferences.sounds}
-              onClick={() => update({ sounds: !preferences.sounds })}
-            >
-              {preferences.sounds ? <Volume2 /> : <VolumeX />}
             </button>
             <button
               className="icon-button"
@@ -761,15 +709,6 @@ export default function App() {
                 onCalibration={() => show('calibrate')}
                 onOpenAr={() => navigate('ar')}
               />
-              <KeyboardPanel
-                preferences={preferences}
-                setPreferences={update}
-                text={text}
-                setText={setText}
-                onTyped={(chars) => typing.current.push({ chars, time: performance.now() })}
-                notify={notify}
-                confirm={confirm}
-              />
               <DrawingPanel
                 preferences={preferences}
                 setPreferences={update}
@@ -807,7 +746,6 @@ export default function App() {
                 <GestureLibrary onHelp={(gesture) => show('help', gesture)} />
                 <SystemPanel
                   stats={camera.stats}
-                  wpm={wpm}
                   accuracy={preferences.lastAccuracy}
                   onTest={() => show('test')}
                 />
@@ -822,7 +760,6 @@ export default function App() {
               cameraState={camera.status}
               cameraError={camera.error}
               stats={camera.stats}
-              wpm={wpm}
               devices={camera.devices}
               cameraId={preferences.cameraId}
               onCamera={onCamera}
@@ -833,10 +770,6 @@ export default function App() {
               setPreferences={update}
               history={history}
               setHistory={setHistory}
-              text={text}
-              setText={setText}
-              onTyped={(chars) => typing.current.push({ chars, time: performance.now() })}
-              paused={paused}
               isFullscreen={full}
               onToggleFullscreen={() => void fullScreen()}
               onCalibrate={() => show('calibrate')}
@@ -904,10 +837,10 @@ export default function App() {
             ))}
           </div>
           <p>
-            <strong>Quick start:</strong> Point with your index finger until the glowing cursor ring fills, then pinch
-            thumb and index together to select or hold-and-drag to draw. Hold an open palm and release to pause or
-            resume. Hold two fingers to switch between Drawing and Typing modes, or swipe left/right in Drawing mode to
-            undo/redo.
+            <strong>Quick start:</strong> Point <strong>1 finger</strong> over the canvas to write immediately, or open
+            your <strong>full hand</strong> to erase smoothly. Raise <strong>2 fingers</strong> to lift the pen and
+            hover, swipe Left/Right with 2 fingers to Undo/Redo, or hold a <strong>pinch</strong> to select buttons
+            and drag sliders.
           </p>
           <div className="dialog-actions">
             <button type="button" className="primary-button" onClick={closeOverlay}>

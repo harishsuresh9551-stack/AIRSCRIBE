@@ -7,12 +7,12 @@ import {
   CircleHelp,
   Cpu,
   Crosshair,
+  Eraser,
   Eye,
   Fingerprint,
   Gauge,
   Hand,
   HandFist,
-  Keyboard,
   Layers,
   MousePointer2,
   Move,
@@ -366,27 +366,26 @@ export function CameraPanel({
 }
 
 export const gestureGuide = [
-  { title: 'Index Point', subtitle: 'Move the glowing fingertip cursor', icon: MousePointer2, color: 'cyan' },
-  { title: 'Pinch', subtitle: 'Select a key, brush, colour, or button', icon: Fingerprint, color: 'violet' },
-  { title: 'Pinch & Drag', subtitle: 'Write or draw in the air, or drag a slider', icon: Move, color: 'blue' },
-  { title: 'Open Palm', subtitle: 'Hold and release to pause or resume tracking', icon: Hand, color: 'pink' },
-  { title: 'Two Fingers', subtitle: 'Hold to switch between Drawing and Typing modes', icon: ArrowLeftRight, color: 'green' },
-  { title: 'Swipe', subtitle: 'Swipe Left / Right to Undo / Redo (or navigate in Control mode)', icon: Zap, color: 'amber' },
+  { title: '1 Finger (Index)', subtitle: 'Write or draw immediately over the live camera', icon: MousePointer2, color: 'cyan' },
+  { title: 'Full Hand (Palm)', subtitle: 'Live palm eraser — sweep over ink to erase', icon: Eraser, color: 'pink' },
+  { title: '2 Fingers', subtitle: 'Pen up / hover, swipe Left-Right to Undo-Redo, or hold for Mode', icon: Move, color: 'blue' },
+  { title: 'Pinch', subtitle: 'Click buttons, brushes, colours, or drag sliders', icon: Fingerprint, color: 'violet' },
   {
     title: 'Fist',
-    subtitle: 'In Drawing mode, point first, then hold a fist to open clear confirmation',
+    subtitle: 'Stop writing/erasing, or hold steadily to open clear confirmation',
     icon: HandFist,
     color: 'violet',
   },
+  { title: 'Swipe', subtitle: '2-finger swipe Left / Right for Undo / Redo (or navigate in Control)', icon: Zap, color: 'amber' },
 ]
 
 export function GestureLibrary({ onHelp }: { onHelp: (gesture?: string) => void }) {
   const quickActions = [
+    { title: '1 Finger', detail: 'Write', icon: MousePointer2 },
+    { title: 'Full Hand', detail: 'Erase', icon: Eraser },
+    { title: '2 Fingers', detail: 'Hover', icon: Move },
     { title: 'Pinch', detail: 'Select', icon: Fingerprint },
-    { title: 'Open Palm', detail: 'Pause', icon: Hand },
     { title: 'Fist', detail: 'Clear', icon: HandFist },
-    { title: 'Two Fingers', detail: 'Mode', icon: Move },
-    { title: 'Swipe', detail: 'Back/Next', icon: ArrowLeftRight },
   ]
   return (
     <section className="panel gesture-panel" aria-labelledby="gestures-title">
@@ -431,12 +430,10 @@ export function GestureLibrary({ onHelp }: { onHelp: (gesture?: string) => void 
 
 export function SystemPanel({
   stats,
-  wpm,
   accuracy,
   onTest,
 }: {
   stats: TrackingStats
-  wpm: number | null
   accuracy: AccuracySummary | null
   onTest: () => void
 }) {
@@ -458,15 +455,7 @@ export function SystemPanel({
         ? 'Time from submitting a camera frame to updating gesture controls.'
         : `Frame processing includes ${stats.inference.toFixed(1)} ms of model inference on average.`,
     },
-    {
-      label: 'Typing speed',
-      value: wpm === null ? '—' : Math.round(wpm),
-      unit: 'wpm',
-      icon: Keyboard,
-      color: 'green',
-    },
   ]
-  const orderedMetrics = [metrics[2], metrics[0], metrics[1]]
   return (
     <section className="panel system-panel" aria-labelledby="system-title">
       <div className="panel-heading">
@@ -492,7 +481,7 @@ export function SystemPanel({
         </div>
       </div>
       <div className="metrics">
-        {orderedMetrics.map(({ label, value, unit, icon: Icon, color, description }) => (
+        {metrics.map(({ label, value, unit, icon: Icon, color, description }) => (
           <div className="metric" key={label} title={description}>
             <Icon className={color} />
             <span>{label}</span>
