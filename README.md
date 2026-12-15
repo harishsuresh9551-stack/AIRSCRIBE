@@ -1,6 +1,6 @@
 # AIRSCRIBE
 
-Gesture-Based Virtual Typing & Smart Drawing. Designed by HARISH SAI KRISHNAN.
+Write. Draw. Erase. in the Air. Designed by HARISH SAI KRISHNAN.
 
 ## Run locally
 
@@ -24,18 +24,22 @@ The production build is in `dist/`, configured with Vite `base: '/AIRSCRIBE/'` f
 
 ## Use the workspace
 
-AIRSCRIBE opens directly into the **fullscreen live webcam AR workspace** (`#ar`), placing a transparent interactive drawing canvas, floating virtual keyboard, colour palette, and drawing toolbar directly over the live camera feed. Advanced analytics, gesture customization, themes, and the classic panel view (`#dashboard`) are available in collapsible HUD drawers.
+AIRSCRIBE opens directly into the **fullscreen live webcam AR workspace** (`#ar`), placing a transparent interactive drawing canvas, colour palette, and drawing toolbar directly over the live camera feed. Advanced analytics, gesture customization, themes, and the classic panel view (`#dashboard`) are available in collapsible HUD drawers.
 
-- **Transparent AR Workspace**. Start the camera to write, draw, and place typed text directly over live video. Use **Show/Hide Toolbars** (`H`) for an uncluttered immersive view, adjust toolbar/keyboard transparency and dark/light HUD glassmorphism in HUD Settings, or enable **Accessibility Mode** for larger targets and tremor smoothing.
-- **Brushes, Shapes & Exports**. Choose Pen, Pencil, Marker, Highlighter, Neon brush, Rainbow pen, Eraser (with independent thickness and S/M/L/XL gesture presets), Line, Rectangle, Circle, Arrow, Triangle, 9 colour presets plus custom colour picker, Undo/Redo, Clear with confirmation, local Save, **Transparent PNG Export**, and **Camera Snapshot** (compositing live video + air drawings).
-- **Virtual Keyboard & AR Text**. Toggle the translucent floating QWERTY/123 keyboard, Predictive Text, Auto-Correct, Clipboard Copy, adjustable keyboard size/transparency, and **Place on AR** to position and stamp typed text directly over the live camera feed.
-- **Gestures**. Index finger moves the cursor; pinch & release selects keys/tools; pinch & drag draws or adjusts sliders; hold Open Palm & release to pause/resume; hold Two Fingers to toggle Drawing/Typing; Swipe Left/Right in Drawing mode to Undo/Redo; hold a Fist in Drawing mode to open clear confirmation.
+- **Transparent AR Workspace**. Start the camera to write and draw directly over live video with near-zero latency. Use **Show/Hide Toolbars** (`H`) for an uncluttered immersive view, adjust toolbar transparency and dark/light HUD glassmorphism in HUD Settings, or enable **Accessibility Mode** for larger targets and tremor smoothing.
+- **Brushes, Shapes & Exports**. Choose Pen, Pencil, Marker, Highlighter, Neon brush, Rainbow pen, Eraser (with independent Full-Hand Eraser thickness and S/M/L/XL presets), Line, Rectangle, Circle, Arrow, Triangle, 9 colour presets plus custom colour picker, Undo/Redo, Clear with confirmation, local Save, **Transparent PNG Export**, and **Camera Snapshot** (compositing live video + air drawings).
+- **Instant Gestures**:
+  - **1 Finger**: Point with your index finger to write/draw immediately over the canvas.
+  - **Full Hand**: Open all fingers wide (open palm) to use the live palm eraser over any ink without losing your active pen tool.
+  - **2 Fingers**: Hold index + middle fingers up to lift the pen & hover freely without drawing; hold 450ms to toggle Drawing / Control mode, or swipe Left/Right horizontally in Drawing mode to Undo/Redo.
+  - **Pinch**: Pinch thumb and index over toolbar buttons, colours, or sliders to click or adjust them cleanly.
+  - **Fist**: Close your fist to stop writing/erasing; hold 850ms in Drawing mode to open clear confirmation.
 - **Calibrate & Test**. Open **Calibrate Tracking** for 3-step Auto Calibration or Manual Calibration (live pinch ratio gauge, reach preview, open/pinch captures, handedness, and mirror toggle). Use the **15-Pose Accuracy Test** (single-trial or hands-free Auto-Run) to measure real recognition accuracy.
 
 ## Tracking and measurements
 
-MediaPipe detects up to two hands and returns 21 landmarks for each. The gesture engine follows one hand, selected by handedness preference and wrist position across frames. It uses palm-normalized pinch distance, a One Euro filter, pre-pinch target lock hysteresis, press and release thresholds, stable hover, and debounce. The worker attempts WebGL GPU acceleration first and falls back to CPU in-worker (or main thread if workers are unavailable). Camera frames stay in the browser and are discarded after processing.
+MediaPipe tracks a single active hand (`numHands: 1`) at up to 60 FPS using GPU-first WebGL inference (falling back to CPU in-worker or main thread if workers are unavailable). The gesture engine uses a low-latency One Euro filter (`12 Hz` cutoff, responsive velocity gain), palm-normalized pinch distance, target snapping over UI buttons, and hand-loss stroke completion. Camera frames stay in the browser and are discarded immediately after processing.
 
-Tracking FPS counts completed inference frames per second. Latency measures the time from submitting a camera frame to updating gesture controls. Hover over Latency to see model inference time separately. Typing speed estimates five-character words per minute from recent typing events and clears after inactivity. Hand ID is the model’s handedness confidence. The **Gesture Accuracy Test** reports measured results for 15 requested poses (with single-trial or hands-free Auto-Run mode) and displays the real measured score in System Dashboard.
+Tracking FPS counts completed inference frames per second. Latency measures end-to-end processing time from submitting a camera frame (`480px`-capped downsampled bitmap) to updating gesture controls. Hover over Latency to see raw model inference time separately. Hand ID is the model’s handedness confidence. The **Gesture Accuracy Test** reports measured results for 15 requested poses and displays the real measured score in System Dashboard.
 
-The unit tests cover synthetic 21-landmark sequences for pointing, pinching, target locking, debounce, hand loss, drawing, pause and resume, mode changes, and swipes. To verify real-world tracking, use a physical webcam to check camera permissions and switching, mirrored overlay alignment, both hands, calibration reach, gesture accuracy, and inference speed on the target laptop.
+The unit tests cover synthetic 21-landmark sequences for instant 1-finger writing, live full-hand palm eraser switching, hand-loss stroke completion, 2-finger pen-up hover & swipe undo/redo, fast pinch clicks over buttons/sliders, closed fist clear confirmation, and AR mapping. To verify real-world tracking, use a physical webcam to check camera permissions and switching, mirrored overlay alignment, both hands, calibration reach, gesture accuracy, and tracking feel on the target device.
