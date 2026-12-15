@@ -1,5 +1,5 @@
 const stalePresentationTime = 160
-const minFrameInterval = 30
+const minFrameInterval = 12
 
 export function watchCameraFrames(video: HTMLVideoElement, consume: (time: number) => boolean) {
   let stopped = false

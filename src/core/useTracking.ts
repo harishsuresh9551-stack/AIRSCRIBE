@@ -32,11 +32,11 @@ async function hasLocalModel(assets: string) {
 }
 
 async function captureFrameBitmap(video: HTMLVideoElement) {
-  if (video.videoWidth > 640 && video.videoHeight > 0) {
+  if (video.videoWidth > 480 && video.videoHeight > 0) {
     try {
       return await createImageBitmap(video, {
-        resizeWidth: 640,
-        resizeHeight: Math.max(1, Math.round((640 * video.videoHeight) / video.videoWidth)),
+        resizeWidth: 480,
+        resizeHeight: Math.max(1, Math.round((480 * video.videoHeight) / video.videoWidth)),
         resizeQuality: 'low',
       })
     } catch {
@@ -202,7 +202,7 @@ export function useTracking(
           video: {
             width: { ideal: 640 },
             height: { ideal: 480 },
-            frameRate: { ideal: 30, max: 30 },
+            frameRate: { ideal: 60 },
             ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
           },
         })

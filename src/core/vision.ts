@@ -29,10 +29,10 @@ export async function createDetector(
     baseOptions: { modelAssetBuffer: new Uint8Array(await response.arrayBuffer()), delegate },
     canvas,
     runningMode: 'VIDEO',
-    numHands: 2,
-    minHandDetectionConfidence: 0.58,
-    minHandPresenceConfidence: 0.55,
-    minTrackingConfidence: 0.55,
+    numHands: 1,
+    minHandDetectionConfidence: 0.52,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
   })
 }
 
